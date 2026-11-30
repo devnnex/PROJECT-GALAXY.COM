@@ -8,6 +8,8 @@ export default defineConfig(({ command }) => ({
   define: { __GALAXY_BUILD_ID__: JSON.stringify(buildId) },
   // Relative paths work on GitHub Pages and when the repository is served locally.
   base: command === 'build' ? './' : '/',
+  // Limit database test workers and avoid collecting the nested backup checkout.
+  test: { include: ['tests/**/*.test.{js,jsx,ts,tsx}'], maxWorkers: 2 },
   build: {
     target: ['es2020', 'safari14'],
     cssTarget: 'safari14',

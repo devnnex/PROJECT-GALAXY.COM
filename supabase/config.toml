@@ -26,3 +26,7 @@ verify_jwt = false
 # Receives Telegram updates authenticated by its private webhook secret.
 [functions.telegram-community]
 verify_jwt = false
+
+# Validates the JWT and active Galaxy profile inside the handler.
+[functions.galaxy-assistant]
+verify_jwt = false

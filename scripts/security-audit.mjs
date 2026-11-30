@@ -42,6 +42,7 @@ for (const file of files.filter((item) => ['.js', '.css', '.html'].includes(extn
   const content = await readFile(file, 'utf8');
   assert(!/sourceMappingURL\s*=/.test(content), `sourcemap reference in ${relative(distRoot, file)}`);
   assert(!/sb_secret_[A-Za-z0-9_-]+/.test(content), `Supabase secret key in ${relative(distRoot, file)}`);
+  assert(!/sk-or-v1-[A-Za-z0-9_-]{16,}/.test(content), `OpenRouter API key in ${relative(distRoot, file)}`);
 }
 
 const runtime = await readFile(resolve(projectRoot, 'src/runtime-config.js'), 'utf8');
