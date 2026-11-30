@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Info, Plus, Repeat2, Trash2, Video, X } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -101,17 +101,35 @@ function EventDetail({ event, now, canDelete, deleting, onClose, onJoin, onDelet
   </section></div>;
 }
 
-export default function CalendarPage({ toast, onJoin }) {
-  const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
+export default function CalendarPage({ toast, onJoin, focusRequest }) {
+  const focusDate = focusRequest?.date && /^\d{4}-\d{2}-\d{2}$/.test(focusRequest.date) ? new Date(`${focusRequest.date}T12:00:00`) : null;
+  const [month, setMonth] = useState(() => { const now = focusDate || new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
+  const loadVersion = useRef(0), handledFocus = useRef(null), loadedFocus = useRef(null), lastFocus = useRef(focusRequest?.id);
   const [events, setEvents] = useState([]); const [canManage, setCanManage] = useState(false); const [canDelete, setCanDelete] = useState(false); const [loading, setLoading] = useState(true); const [deletingId, setDeletingId] = useState(null); const [createOpen, setCreateOpen] = useState(false); const [selected, setSelected] = useState(null); const [clock, setClock] = useState(Date.now()); const [serverOffset, setServerOffset] = useState(0);
   const days = useMemo(() => calendarDays(month), [month]);
   const range = useMemo(() => { const last = days[days.length - 1]; return { from: days[0].toISOString(), to: new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).toISOString() }; }, [days]);
   const load = async () => {
+    const version = ++loadVersion.current;
+    const focusId = focusRequest?.id;
     setLoading(true);
-    try { const result = await api.getCalendarEvents(range); const serverTime = new Date(result.serverNow || Date.now()).getTime(); setEvents(result.events || []); setCanManage(Boolean(result.canManage)); setCanDelete(Boolean(result.canDelete)); setServerOffset(serverTime - Date.now()); setClock(serverTime); }
-    catch (error) { toast(error.message, 'error'); } finally { setLoading(false); }
+    try { const result = await api.getCalendarEvents(range); if (version !== loadVersion.current) return; loadedFocus.current = focusId; const serverTime = new Date(result.serverNow || Date.now()).getTime(); setEvents(result.events || []); setCanManage(Boolean(result.canManage)); setCanDelete(Boolean(result.canDelete)); setServerOffset(serverTime - Date.now()); setClock(serverTime); }
+    catch (error) { if (version === loadVersion.current) toast(error.message, 'error'); } finally { if (version === loadVersion.current) setLoading(false); }
   };
-  useEffect(() => { load(); }, [range.from, range.to]);
+  useEffect(() => { load(); return () => { loadVersion.current += 1; }; }, [range.from, range.to]);
+  useEffect(() => {
+    setSelected(null);
+    if (focusDate) {
+      const sameMonth = month.getFullYear() === focusDate.getFullYear() && month.getMonth() === focusDate.getMonth();
+      if (!sameMonth) setMonth(new Date(focusDate.getFullYear(), focusDate.getMonth(), 1));
+      else if (lastFocus.current !== focusRequest.id) load();
+    }
+    lastFocus.current = focusRequest?.id;
+  }, [focusRequest?.id]);
+  useEffect(() => {
+    if (!focusDate || loading || loadedFocus.current !== focusRequest.id || handledFocus.current === focusRequest.id || month.getMonth() !== focusDate.getMonth() || month.getFullYear() !== focusDate.getFullYear()) return;
+    const event = events.find((item) => item.id === focusRequest.eventId);
+    if (event) { setSelected(event); handledFocus.current = focusRequest.id; }
+  }, [focusRequest?.id, loading, events, month]);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now() + serverOffset), 5_000); return () => clearInterval(timer); }, [serverOffset]);
   const byDay = useMemo(() => events.reduce((map, item) => { const key = dateKey(new Date(item.startsAt)); if (!map[key]) map[key] = []; map[key].push(item); return map; }, {}), [events]);
   const upcoming = useMemo(() => events.filter((event) => new Date(event.endsAt).getTime() > clock).sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt)).slice(0, 8), [events, clock]);

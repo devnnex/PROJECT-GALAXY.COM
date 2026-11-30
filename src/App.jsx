@@ -283,12 +283,22 @@ function AppShell({ user, onUserChange, onLogout }) {
   const [noticeOwner, setNoticeOwner] = useState(''); const [scannerQueue, setScannerQueue] = useState([]);
   const scannerCursor = useRef(null);
   const [messagePeer, setMessagePeer] = useState('');
+  const [calendarFocus, setCalendarFocus] = useState(null);
   const [membershipCenter, setMembershipCenter] = useState({ membership: user.membership || { isActive: false }, plans: [], orders: [] });
   const toast = (message, kind = '') => { setToastItem({ message, kind, id: Date.now() }); setTimeout(() => setToastItem(null), 4200); };
   const inbox = useNotificationInbox(user.id, api.markAllNotificationsRead);
   const { items: notificationItems, setItems: setNotificationItems, open: notices } = inbox;
   useEffect(() => { const key = (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setCommand(true); } if (event.key === 'Escape') { setCommand(false); setSelectedProduct(null); } }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, []);
   const navigate = (id) => { const target = availableNavigation.some(([allowed]) => allowed === id) ? id : isAdmin ? 'dashboard' : 'meetings'; setPage(target); setMenu(false); document.querySelector('.page-content')?.scrollTo({ top: 0 }); scrollTo({ top: 0, behavior: 'smooth' }); };
+  const handleAssistantAction = (action) => {
+    if (!availableNavigation.some(([id]) => id === action.section)) return;
+    if (action.type === 'calendar_event' && action.section === 'calendar' && typeof action.eventId === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(action.date || '')) {
+      setCalendarFocus({ eventId: action.eventId, date: action.date, id: `assistant-${Date.now()}` });
+    } else if (action.type === 'navigate') setCalendarFocus(null);
+    else return;
+    navigate(action.section);
+    toast(action.type === 'calendar_event' ? (english ? 'Opening your scheduled session.' : 'Aquí tienes tu sesión programada.') : (english ? 'You’re in the right section.' : 'Te llevé a la sección que necesitas.'));
+  };
   useEffect(() => {
     if (user.isGuest || !import.meta.env.PROD) return undefined;
     return createPushEnrollment({ userId: user.id, adapter: api });
@@ -447,7 +457,7 @@ function AppShell({ user, onUserChange, onLogout }) {
   else if (page === 'marketplace') content = <Marketplace onOpen={setSelectedProduct} user={representedUser} />;
   else if (page === 'store') content = <GalaxyStore isAdmin={isAdmin} toast={toast} />;
   else if (page === 'meetings') content = null;
-  else if (page === 'calendar') content = <CalendarPage toast={toast} onJoin={(request) => { setJoinRequest(request); navigate('meetings'); }} />;
+  else if (page === 'calendar') content = <CalendarPage toast={toast} focusRequest={calendarFocus} onJoin={(request) => { setJoinRequest(request); navigate('meetings'); }} />;
   else if (page === 'pnl') content = <ProfitCalendarPage user={representedUser} toast={toast} />;
   else if (page === 'messages') content = <DirectMessagesPage user={representedUser} toast={toast} onUnreadChange={setDirectUnread} peerId={messagePeer} />;
   else if (page === 'wallet') content = <WalletActivity user={representedUser} />;
@@ -460,7 +470,7 @@ function AppShell({ user, onUserChange, onLogout }) {
     <main className="app-main"><header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMenu(true)}><Menu /></button><span className="mobile-title">{activeLabel}</span><button className="command-trigger" onClick={() => setCommand(true)}><Search /><span>{english ? 'Search Galaxy' : 'Buscar en Galaxy'}</span><kbd>Ctrl K</kbd></button><div className="top-actions"><button className="icon-button notification-button" onClick={() => { if (!notices) setScannerQueue([]); inbox.toggle(); }} aria-expanded={notices} aria-controls="galaxy-notification-center" aria-label={english ? 'Notifications' : 'Notificaciones'}><Bell />{unread > 0 && <i>{Math.min(unread, 99)}</i>}</button><button className="avatar-button" onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><ChevronDown /></button></div></header><div className="page-content"><div className={`meeting-route ${page === 'meetings' ? 'active' : 'background'}`}><MeetingStudio toast={toast} user={representedUser} joinRequest={joinRequest} onSessionChange={setMeetingSession} canCreate={isMeetingOwner(user)} /></div>{page !== 'meetings' && <div className="standard-route">{content}</div>}</div></main>
     {meetingSession.active && page !== 'meetings' && <div className="background-meeting-bar glass"><button className="background-meeting-main" onClick={() => navigate('meetings')}><span className="meeting-live-dot" /><span><strong>{meetingSession.title || 'Reunión en curso'}</strong><small>{meetingSession.waiting ? 'Esperando admisión' : 'Audio y conexión activos en segundo plano'}</small></span></button>{meetingSession.audioBlocked && <button className="background-audio-button" title="Activar sonido" onClick={() => window.dispatchEvent(new Event('galaxy:resume-meeting-audio'))}><Volume2 /></button>}<button className="secondary-button" onClick={() => navigate('meetings')}>Volver</button></div>}
     <MobileNavigation items={availableNavigation} page={page} navigate={navigate} />
-    {!user.isGuest && <Suspense fallback={null}><GalaxyAssistant key={user.id} user={user} section={page} navigate={navigate} availableIds={availableNavigation.map(([id]) => id)} meetingActive={meetingSession.active} /></Suspense>}
+    {!user.isGuest && <Suspense fallback={null}><GalaxyAssistant key={user.id} user={user} section={page} navigate={navigate} onAction={handleAssistantAction} availableIds={availableNavigation.map(([id]) => id)} meetingActive={meetingSession.active} /></Suspense>}
     {command && <CommandPalette onClose={() => setCommand(false)} navigate={navigate} items={availableNavigation} />}
     <ProductModal product={selectedProduct} onClose={() => setSelectedProduct(null)} toast={toast} membershipCenter={membershipCenter} user={user} />
     {lotajesOpen && <PromotionImageModal image={lotajesImage} alt="Gestión del riesgo según el capital" onClose={() => setLotajesOpen(false)} className="lotajes-promotion" />}

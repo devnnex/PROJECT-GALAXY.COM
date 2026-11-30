@@ -9,7 +9,7 @@ it('validates the key and deploys all function sources without logging credentia
   expect(calls[1].url).toContain('/database/query'); expect(JSON.parse(calls[1].body).query).toContain('consume_assistant_quota');
   expect(calls[2].url).toContain('/secrets'); expect(JSON.parse(calls[2].body)).toContainEqual({ name: 'OPENROUTER_MODEL', value: 'baidu/ernie-5.5-flash-preview:free' });
   const form = calls[3].body;
-  expect(form.getAll('file').map((file) => file.name)).toEqual(['index.ts', 'handler.js', 'protocol.js', 'knowledge.js']);
+  expect(form.getAll('file').map((file) => file.name)).toEqual(['index.ts', 'handler.js', 'protocol.js', 'knowledge.js', 'context.js']);
   expect(JSON.parse(form.get('metadata'))).toMatchObject({ name: 'galaxy-assistant', verify_jwt: false });
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/supabase-private-token|sk-or-v1-private-test-key/);
 });

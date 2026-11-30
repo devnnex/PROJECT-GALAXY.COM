@@ -1,7 +1,8 @@
 import { assistantSections, assistantSystemPrompt, DEFAULT_ASSISTANT_MODEL } from './knowledge.js';
 import { parseAssistantResult, partialAnswer, readSseData, validateAssistantInput } from './protocol.js';
+import { assistantActions, loadAssistantContext } from './context.js';
 
-export function createAssistantHandler({ authenticate, consumeQuota, apiKey, model = DEFAULT_ASSISTANT_MODEL, allowedOrigins = ['https://devnnex.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'], fetcher = fetch }) {
+export function createAssistantHandler({ authenticate, consumeQuota, apiKey, loadContext = (_profile, input, _authorization = '') => loadAssistantContext({ input }), model = DEFAULT_ASSISTANT_MODEL, allowedOrigins = ['https://devnnex.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'], fetcher = fetch }) {
   return async (request) => {
     const origin = request.headers.get('origin');
     const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', ...(origin && allowedOrigins.includes(origin) ? { 'Access-Control-Allow-Origin': origin } : {}) };
@@ -30,6 +31,9 @@ export function createAssistantHandler({ authenticate, consumeQuota, apiKey, mod
     try { quota = await consumeQuota(profile.id); } catch { return json('No pudimos comprobar la disponibilidad. Intenta de nuevo.', 503); }
     if (!quota?.allowed) return new Response(JSON.stringify({ error: 'Se alcanzó el límite de consultas. Intenta más tarde.', retryAfter: quota?.retryAfter || 60 }), { status: 429, headers: { ...headers, 'Retry-After': String(quota?.retryAfter || 60) } });
     const sections = assistantSections(profile);
+    let context;
+    try { context = await loadContext(profile, input, request.headers.get('authorization') || ''); }
+    catch { context = await loadAssistantContext({ input }); }
     const controller = new AbortController();
     const abort = () => controller.abort(); request.signal.addEventListener('abort', abort, { once: true });
     if (request.signal.aborted) controller.abort();
@@ -43,8 +47,8 @@ export function createAssistantHandler({ authenticate, consumeQuota, apiKey, mod
         body: JSON.stringify({ model, stream: true, temperature: 0.25, max_tokens: 2200,
           provider: { require_parameters: true, max_price: { prompt: 0, completion: 0, request: 0 } },
           reasoning: { enabled: true, effort: 'low', exclude: true },
-          response_format: { type: 'json_schema', json_schema: { name: 'galaxy_assistant', strict: true, schema: { type: 'object', properties: { answer: { type: 'string' }, destinations: { type: 'array', items: { type: 'string', enum: sections.map(({ id }) => id) } } }, required: ['answer', 'destinations'], additionalProperties: false } } },
-          messages: [{ role: 'system', content: assistantSystemPrompt(sections, input.section, input.language) }, ...input.messages],
+          response_format: { type: 'json_schema', json_schema: { name: 'galaxy_assistant', strict: true, schema: { type: 'object', properties: { answer: { type: 'string' }, destinations: { type: 'array', items: { type: 'string', enum: sections.map(({ id }) => id) } }, eventIds: { type: 'array', items: { type: 'string' } }, autoNavigate: { type: 'boolean' } }, required: ['answer', 'destinations', 'eventIds', 'autoNavigate'], additionalProperties: false } } },
+          messages: [{ role: 'system', content: assistantSystemPrompt(sections, input.section, input.language, context) }, ...input.messages],
         }),
       });
       if (!upstream.ok || !upstream.body) {
@@ -73,7 +77,9 @@ export function createAssistantHandler({ authenticate, consumeQuota, apiKey, mod
             if (choice?.finish_reason === 'stop') completed = true;
           }
           if (!completed) throw new Error('INCOMPLETE_RESPONSE');
-          send({ type: 'done', ...parseAssistantResult(raw, sections) });
+          const result = parseAssistantResult(raw, sections);
+          const { actions, autoAction } = assistantActions(result, sections, context, input.messages.at(-1).content, input.messages);
+          send({ type: 'done', answer: result.answer, destinations: result.destinations, actions, autoAction });
         } catch { try { send({ type: 'error', error: 'La respuesta se interrumpió. Puedes volver a intentarlo.' }); } catch {} }
         finally { cleanup(); try { stream.close(); } catch {} }
       },

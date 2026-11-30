@@ -6,8 +6,8 @@ import { createAssistantHandler } from '../supabase/functions/galaxy-assistant/h
 const member = { id: 'member', status: 'ACTIVE', role: 'MEMBER', isGuest: false };
 const request = (input = { messages: [{ role: 'user', content: '¿Dónde veo mis resultados?' }], section: 'meetings', language: 'es' }, headers = {}) => new Request('https://galaxy.test/assistant', { method: 'POST', headers: { origin: 'https://devnnex.github.io', authorization: 'Bearer test', ...headers }, body: JSON.stringify(input) });
 const encoder = new TextEncoder();
-function providerResponse(answer = 'Consulta tus resultados en **PNL / Profit**.', destinations = ['pnl', 'users', 'https://evil.test', 'pnl']) {
-  const content = JSON.stringify({ answer, destinations });
+function providerResponse(answer = 'Consulta tus resultados en **PNL / Profit**.', destinations = ['pnl', 'users', 'https://evil.test', 'pnl'], extra = {}) {
+  const content = JSON.stringify({ answer, destinations, eventIds: [], autoNavigate: false, ...extra });
   const events = [...content].map((character) => `data: ${JSON.stringify({ choices: [{ delta: { content: character } }] })}\r\n\r\n`).join('') + `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
   return new Response(events, { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -112,4 +112,13 @@ it('grounds trading and navigation in actual capabilities and rejects malformed 
   expect(prompt).toContain('PNL / Profit'); expect(prompt).toContain('especificación del contrato'); expect(prompt).toContain('No tienes acceso a cotizaciones');
   expect(() => parseAssistantResult('{"answer":""}', sections)).toThrow();
   expect(() => validateAssistantInput({ messages: [{ role: 'tool', content: 'untrusted' }] })).toThrow();
+});
+
+it('opens the real calendar event for an explicit request instead of refusing to navigate', async () => {
+  const context = { today: '2026-11-29', tomorrow: '2026-11-30', timeZone: 'America/Bogota', calendarState: 'ready', events: [{ id: 'verified-session', title: 'London', date: '2026-11-30', localTime: '07:00' }] };
+  const loadContext = vi.fn(async () => context);
+  const h = harness({ loadContext, fetcher: async () => providerResponse('Claro, te llevo a **London**, mañana a las 07:00.', ['calendar'], { eventIds: ['verified-session', 'invented'], autoNavigate: true }) });
+  const output = await events(await h.handler(request({ messages: [{ role: 'user', content: 'llévame a ver la reunión de mañana' }] })));
+  expect(output.at(-1)).toMatchObject({ type: 'done', actions: [{ type: 'calendar_event', eventId: 'verified-session', date: '2026-11-30' }], autoAction: { eventId: 'verified-session' } });
+  expect(loadContext.mock.calls[0][2]).toBe('Bearer test');
 });

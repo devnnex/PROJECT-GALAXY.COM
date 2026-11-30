@@ -1,4 +1,4 @@
-const CACHE = 'galaxy-shell-mx2qd6cm';
+const CACHE = 'galaxy-shell-mx2reyh7';
 const SHELL = ['index.html', 'manifest.webmanifest', 'galaxy-icon.svg', 'galaxy-notification.png'];
 const scopedUrl = (path) => new URL(path, self.registration.scope).href;
 self.addEventListener('install', (event) => event.waitUntil(

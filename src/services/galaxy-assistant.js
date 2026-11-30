@@ -24,7 +24,7 @@ export async function streamAssistant({ messages, section, language, signal, onD
   const response = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/galaxy-assistant`, {
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages: assistantHistory(messages), section, language }),
+    body: JSON.stringify({ messages: assistantHistory(messages), section, language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => null);

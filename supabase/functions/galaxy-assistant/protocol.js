@@ -10,7 +10,7 @@ export function validateAssistantInput(input) {
     return { role: message.role, content: message.content.trim() };
   });
   if (total > MAX_HISTORY_LENGTH || messages.at(-1).role !== 'user') throw new Error('INVALID_INPUT');
-  return { messages, section: typeof input.section === 'string' ? input.section.slice(0, 50) : '', language: input.language === 'en' ? 'en' : 'es' };
+  return { messages, section: typeof input.section === 'string' ? input.section.slice(0, 50) : '', language: input.language === 'en' ? 'en' : 'es', timeZone: typeof input.timeZone === 'string' ? input.timeZone.slice(0, 80) : 'America/Bogota' };
 }
 
 // Extract only completed JSON string characters while a structured answer streams in.
@@ -36,7 +36,7 @@ export function parseAssistantResult(raw, sections) {
   const parsed = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   if (typeof parsed.answer !== 'string' || !parsed.answer.trim() || parsed.answer.length > 10000) throw new Error('INVALID_RESPONSE');
   const allowed = new Set(sections.map(({ id }) => id));
-  return { answer: parsed.answer.trim(), destinations: [...new Set(Array.isArray(parsed.destinations) ? parsed.destinations : [])].filter((id) => allowed.has(id)).slice(0, 3) };
+  return { answer: parsed.answer.trim(), destinations: [...new Set(Array.isArray(parsed.destinations) ? parsed.destinations : [])].filter((id) => allowed.has(id)).slice(0, 3), eventIds: Array.isArray(parsed.eventIds) ? parsed.eventIds.filter((id) => typeof id === 'string').slice(0, 3) : [], autoNavigate: parsed.autoNavigate === true };
 }
 
 export async function* readSseData(body) {

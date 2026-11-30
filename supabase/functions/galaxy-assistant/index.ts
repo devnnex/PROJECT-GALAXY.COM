@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.112.3';
 import { createAssistantHandler } from './handler.js';
 import { DEFAULT_ASSISTANT_MODEL } from './knowledge.js';
+import { loadAssistantContext } from './context.js';
 
 const url = Deno.env.get('SUPABASE_URL')!;
 const authOptions = { persistSession: false, autoRefreshToken: false };
@@ -23,5 +24,9 @@ Deno.serve(createAssistantHandler({
     const { data, error } = await admin.rpc('consume_assistant_quota', { p_user: userId, p_global_limit: Number.isInteger(configured) && configured > 0 ? Math.min(configured, 900) : 45 });
     if (error) throw new Error('QUOTA_UNAVAILABLE');
     return data;
+  },
+  async loadContext(_profile: unknown, input: { messages: { role: string; content: string }[]; timeZone?: string }, authorization = '') {
+    const client = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authorization } }, auth: authOptions });
+    return loadAssistantContext({ input, rpc: (name: string, args: object) => client.rpc(name, args).abortSignal(AbortSignal.timeout(6000)) });
   },
 }));

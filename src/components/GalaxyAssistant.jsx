@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Check, Copy, Maximize2, Minimize2, Orbit, RotateCcw, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { assistantSections } from '../../supabase/functions/galaxy-assistant/knowledge.js';
 import { MAX_MESSAGE_LENGTH, streamAssistant } from '../services/galaxy-assistant';
+import { createAssistantWriter } from '../services/assistant-writer';
 import '../galaxy-assistant.css';
 
 const welcome = (english) => ({ id: 'welcome', role: 'assistant', content: english ? 'Hi, I’m Galaxy IA. I can help you explore the platform, understand XAUUSD and build a trading plan with sound risk management.\n\nWhat would you like to work on?' : 'Hola, soy Galaxy IA. Te ayudo a explorar la plataforma, entender XAUUSD y preparar tu operativa con una gestión de riesgo consciente.\n\n¿Qué te gustaría resolver hoy?', destinations: [] });
@@ -12,18 +13,25 @@ export function AssistantText({ text }) {
   return <div className="gai-copy">{String(text).split(/(\*\*[^*]+\*\*)/g).map((part, index) => part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : <span key={index}>{part}</span>)}</div>;
 }
 
-export default function GalaxyAssistant({ user, section, navigate, availableIds, meetingActive = false }) {
+export default function GalaxyAssistant({ user, section, navigate, onAction, availableIds, meetingActive = false }) {
   const english = user.language === 'en';
   const [open, setOpen] = useState(false), [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState(() => [welcome(english)]);
   const [draft, setDraft] = useState(''), [busy, setBusy] = useState(false), [failure, setFailure] = useState(null);
   const [copied, setCopied] = useState(''), [atBottom, setAtBottom] = useState(true);
   const input = useRef(null), launcher = useRef(null), log = useRef(null), panel = useRef(null), request = useRef(null), follow = useRef(true), copyTimer = useRef(null), wasOpen = useRef(false);
+  const currentSection = useRef(section);
+  useEffect(() => { currentSection.current = section; }, [section]);
   const sections = useMemo(() => assistantSections(user).filter(({ id }) => availableIds.includes(id)), [user.role, user.isGuest, availableIds.join(',')]);
   const current = sections.find(({ id }) => id === section);
   const label = (item) => english ? item.english : item.label;
   const prompts = english ? ['Help me find a feature', 'How do I manage risk on XAUUSD?', 'Help me prepare my trading session'] : ['Ayúdame a encontrar una función', '¿Cómo gestiono el riesgo en XAUUSD?', 'Ayúdame a preparar mi sesión de trading'];
   const close = () => { setOpen(false); launcher.current?.focus(); };
+  const performAction = (action) => {
+    if (!action || !sections.some(({ id }) => id === action.section)) return;
+    if (onAction) onAction(action); else navigate(action.section);
+    close();
+  };
   const scrollBottom = () => { follow.current = true; setAtBottom(true); log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' }); };
 
   useEffect(() => () => { request.current?.abort(); clearTimeout(copyTimer.current); }, []);
@@ -59,17 +67,25 @@ export default function GalaxyAssistant({ user, section, navigate, availableIds,
     setMessages([...history, { id, role: 'assistant', content: '', destinations: [], pending: true }]);
     setDraft(''); setFailure(null); setBusy(true); follow.current = true; setAtBottom(true);
     const timeout = setTimeout(() => controller.abort('timeout'), 55000);
+    const writer = createAssistantWriter({ signal: controller.signal, isHidden: () => document.hidden,
+      onText: (text) => setMessages((items) => items.map((message) => message.id === id ? { ...message, content: text } : message)),
+    });
     try {
       const result = await streamAssistant({ messages: context, section, language: english ? 'en' : 'es', signal: controller.signal,
-        onDelta: (delta) => setMessages((items) => items.map((message) => message.id === id ? { ...message, content: message.content + delta } : message)),
+        onDelta: writer.append,
       });
+      clearTimeout(timeout);
+      await writer.finish(result.answer);
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      setMessages((items) => items.map((message) => message.id === id ? { ...message, content: result.answer, destinations: result.destinations.filter((destination) => sections.some(({ id }) => id === destination)), pending: false } : message));
+      const actions = Array.isArray(result.actions) ? result.actions.filter((action) => ['navigate', 'calendar_event'].includes(action.type) && sections.some(({ id }) => id === action.section)) : (result.destinations || []).filter((destination) => sections.some(({ id }) => id === destination)).map((section) => ({ type: 'navigate', section, label: label(sections.find((item) => item.id === section)) }));
+      setMessages((items) => items.map((message) => message.id === id ? { ...message, content: result.answer, actions, pending: false } : message));
+      const autoAction = result.autoAction && actions.find((action) => action.type === result.autoAction.type && action.section === result.autoAction.section && action.eventId === result.autoAction.eventId);
+      if (autoAction && currentSection.current === section) performAction(autoAction);
     } catch (error) {
       const stopped = controller.signal.aborted && controller.signal.reason !== 'timeout';
       setMessages((items) => items.map((message) => message.id === id ? { ...message, pending: false, failed: true, stopped } : message));
       setFailure({ content, message: stopped ? (english ? 'Response stopped.' : 'Respuesta detenida.') : controller.signal.aborted ? (english ? 'The response took too long. Try again.' : 'La respuesta tardó demasiado. Intenta de nuevo.') : error.message });
-    } finally { clearTimeout(timeout); if (request.current === controller) { request.current = null; setBusy(false); } }
+    } finally { clearTimeout(timeout); writer.stop(); if (request.current === controller) { request.current = null; setBusy(false); } }
   };
   const reset = () => { if (busy) return; follow.current = true; setAtBottom(true); setMessages([welcome(english)]); setFailure(null); setDraft(''); input.current?.focus(); };
   const copy = async (message) => { try { await navigator.clipboard.writeText(message.content); setCopied(message.id); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(''), 1800); } catch { setCopied(''); } };
@@ -85,7 +101,7 @@ export default function GalaxyAssistant({ user, section, navigate, availableIds,
           {message.content && <AssistantText text={message.content} />}
           {message.pending && <span className="gai-typing" role="status"><i /><i /><i /><span>{english ? 'Galaxy IA is writing' : 'Galaxy IA está escribiendo'}</span></span>}
           {message.failed && message.content && <small className="gai-incomplete">{english ? 'Incomplete response' : 'Respuesta incompleta'}</small>}
-          {message.destinations?.length > 0 && <div className="gai-destinations">{message.destinations.map((id) => { const target = sections.find((item) => item.id === id); return target && <button type="button" key={id} onClick={() => { navigate(id); close(); }}>{label(target)}<ArrowUpRight size={14} /></button>; })}</div>}
+          {message.actions?.length > 0 && <div className="gai-destinations">{message.actions.map((action) => <button type="button" key={`${action.section}-${action.eventId || ''}`} onClick={() => performAction(action)}>{action.type === 'navigate' ? label(sections.find(({ id }) => id === action.section)) : action.label}<ArrowUpRight size={14} /></button>)}</div>}
         </article>)}
         {messages.length === 1 && <div className="gai-suggestions">{prompts.map((prompt, index) => <button type="button" key={prompt} onClick={() => send(prompt)}>{index === 1 ? <BookOpen size={16} /> : <Sparkles size={16} />}<span>{prompt}</span><ArrowUpRight size={14} /></button>)}</div>}
         {failure && <div className="gai-error" role="alert"><p>{failure.message}</p><button type="button" disabled={busy} onClick={() => send(failure.content, true)}><RotateCcw size={13} />{english ? 'Try again' : 'Reintentar'}</button></div>}
