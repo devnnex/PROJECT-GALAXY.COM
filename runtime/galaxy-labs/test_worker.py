@@ -23,6 +23,7 @@ class WorkerTests(unittest.TestCase):
         self.job = dict(id='11111111-1111-4111-8111-111111111111', slot=1, login='1234567',
                         encryptedPassword='ciphertext', desiredState='active', version=1,
                         accountType='demo',server='Deriv-Demo',expiresAt=None,
+                        createdAt='1970-01-01T00:15:00Z',
                         leaseToken='22222222-2222-4222-8222-222222222222')
         self.heartbeat = dict(login='1234567', server='Deriv-Demo', mode=0, symbol='XAUUSD', period=5,
                               initialized=True, connected=True, terminalTradeAllowed=True,
@@ -51,7 +52,7 @@ class WorkerTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(worker.Rejected):
                 worker.validate_job(dict(self.job, **changes))
         self.run.assert_not_called()
-        for key in ('accountType','server','expiresAt'):
+        for key in ('accountType','server','expiresAt','createdAt'):
             incomplete=dict(self.job)
             del incomplete[key]
             with self.subTest(missing=key), self.assertRaises(worker.Rejected):
@@ -70,6 +71,104 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.runtime.process(self.job)['status'], 'active')
         self.assertTrue(all(call.args[0]==['systemctl','start','galaxy-labs-terminal@1.service']
                             for call in self.run.call_args_list))
+
+    def analytics_file(self,job=None,**updates):
+        job=job or self.job
+        stats=dict(schemaVersion=1,asOf=1000,since=900,currency='USD',currencyDigits=2,
+                   dayBasis='broker',serverUtcOffsetSeconds=0,excludedMixedPositions=0,
+                   balance=10008,equity=10010,floatingBot=2,netProfit=8,grossProfit=12,grossLoss=3,
+                   commission=-2,swap=1,fees=0,closedTrades=2,winningTrades=1,losingTrades=1,breakevenTrades=0)
+        stats['daily']=[dict(date='1970-01-01',**{key:stats[key] for key in worker.ANALYTICS_MONEY+worker.ANALYTICS_COUNTS})]
+        stats.update(updates)
+        source=dict(login=job['login'],server=job['server'],mode=worker.ACCOUNT_TYPES[job['accountType']][1],
+                    symbol='XAUUSD',period=5,commandVersion=job['version'],positions=0,orders=0,analytics=stats)
+        file=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-analytics.json'
+        file.parent.mkdir(parents=True,exist_ok=True)
+        file.write_text(json.dumps(source),encoding='utf-8')
+        import os
+        os.utime(file,(1000,1000))
+        return file,source
+
+    def test_analytics_cutoff_is_bound_to_creation_and_kept_private_in_preset(self):
+        self.runtime.process(self.job)
+        preset=self.root/'slots/slot-1/terminal/MQL5/Presets/galaxy-labs.set'
+        self.assertIn('LabsAnalyticsSince=900\n',preset.read_text(encoding='utf-16'))
+        with self.assertRaises(worker.Rejected):
+            self.runtime.process(dict(self.job,createdAt='1970-01-01T00:15:01Z'))
+        for created in ('invalid','1970-01-01T00:00:00Z','1970-01-01T00:15:00',900,None):
+            with self.subTest(created=created), self.assertRaises(worker.Rejected):
+                worker.validate_job(dict(self.job,createdAt=created))
+
+    def test_analytics_projection_is_fresh_identity_bound_and_never_forwards_secrets(self):
+        self.runtime.process(self.job)
+        file,source=self.analytics_file()
+        source['analytics']['password']='must-not-leave-runtime'
+        file.write_text(json.dumps(source))
+        import os
+        os.utime(file,(1000,1000))
+        report=self.runtime.analytics(self.job,self.heartbeat)
+        self.assertEqual(report['netProfit'],8)
+        self.assertNotIn('password',report)
+        for field,value in [('login','9876543'),('mode',True),('commandVersion',2),('server','DerivSVG-Server')]:
+            changed=dict(source,**{field:value});file.write_text(json.dumps(changed));os.utime(file,(1000,1000))
+            with self.subTest(field=field): self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
+        file.write_text(json.dumps(source));os.utime(file,(900,900))
+        self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
+
+    def test_analytics_rejects_nonfinite_inconsistent_counts_duplicate_days_and_unknown_units(self):
+        self.runtime.process(self.job)
+        cases=[dict(netProfit=float('nan')),dict(grossLoss=-3),dict(netProfit=7),dict(closedTrades=3),
+               dict(winningTrades=True),dict(currency='USD<script>'),dict(since=899),dict(asOf=1011),
+               dict(currencyDigits=9),dict(excludedMixedPositions=-1),dict(dayBasis='utc'),
+               dict(serverUtcOffsetSeconds=64801),dict(daily=[dict(date='1970-01-02')])]
+        for changes in cases:
+            self.analytics_file(**changes)
+            with self.subTest(changes=changes): self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
+        _,source=self.analytics_file()
+        self.analytics_file(daily=source['analytics']['daily']*2)
+        self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
+
+    def test_analytics_persists_delivery_ack_only_after_acceptance_and_retries_rejected_snapshot(self):
+        self.runtime.process(self.job)
+        self.analytics_file()
+        sender=Mock(side_effect=[{'accepted':False},{'accepted':True}])
+        self.runtime.analytics_sender=sender
+        self.assertFalse(self.runtime.publish_analytics(self.job,self.heartbeat))
+        state=self.root/'state/slot-1.json'
+        self.assertNotIn('lastAnalyticsAsOf',json.loads(state.read_text()))
+        self.assertTrue(self.runtime.publish_analytics(self.job,self.heartbeat))
+        self.assertEqual(json.loads(state.read_text())['lastAnalyticsAsOf'],1000)
+        self.assertTrue(self.runtime.publish_analytics(self.job,self.heartbeat))
+        self.assertEqual(sender.call_count,2)
+        payload=sender.call_args.args[0]
+        self.assertEqual(payload['action'],'worker-analytics')
+        self.assertEqual(payload['leaseToken'],self.job['leaseToken'])
+        self.assertNotIn('encryptedPassword',payload)
+        self.assertNotIn('fixture-secret',repr(payload))
+
+    def test_final_flat_analytics_must_be_accepted_before_stopping_or_resetting_account(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True)
+        self.runtime.process(self.job)
+        disconnected=dict(self.job,desiredState='disconnected',version=2)
+        self.beat(entryEnabled=False,commandVersion=2)
+        self.run.reset_mock()
+        sender=Mock(return_value={'accepted':False});self.runtime.analytics_sender=sender
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'DISCONNECTING')
+        sender.assert_not_called()
+        file,source=self.analytics_file(disconnected)
+        source['positions']=1;file.write_text(json.dumps(source))
+        import os
+        os.utime(file,(1000,1000))
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'DISCONNECTING')
+        sender.assert_not_called()
+        self.analytics_file(disconnected)
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'DISCONNECTING')
+        self.assertFalse(any(call.args[0][1]=='stop' for call in self.run.call_args_list))
+        sender.return_value={'accepted':True}
+        self.assertEqual(self.runtime.process(disconnected)['status'],'disconnected')
+        self.assertEqual(json.loads((self.root/'state/slot-1.json').read_text())['lastAnalyticsAsOf'],1000)
+        self.assertTrue(any(call.args[0][1]=='stop' for call in self.run.call_args_list))
 
     def test_stale_or_wrong_identity_cannot_be_reported_as_active(self):
         self.runtime.process(self.job)

@@ -8,6 +8,11 @@ export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  const action=input.action;
  if(action==='status'||action==='admin-status')return {action};
+ if(action==='admin-analytics'){
+  const periodDays=input.periodDays===undefined?30:input.periodDays;
+  if(![0,7,30,90].includes(periodDays))fail('INVALID_REQUEST');
+  return {action,periodDays};
+ }
  if(['admin-disconnect','admin-set-expiry'].includes(action)&&uuid.test(input.connectionId||'')){
   if(action==='admin-disconnect')return {action,connectionId:input.connectionId};
   if(input.durationSeconds!==null&&(!Number.isSafeInteger(input.durationSeconds)||input.durationSeconds<1||input.durationSeconds>2592000))fail('INVALID_REQUEST');
@@ -33,6 +38,10 @@ export function validateMemberInput(input){
 export function validateWorkerInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  if(input.action==='worker-poll')return {action:input.action};
+ if(input.action==='worker-analytics'){
+  const proof=validateWorkerInput({...input,action:'worker-report',status:'active',messageCode:'ACTIVE'});
+  return {action:input.action,id:proof.id,version:proof.version,leaseToken:proof.leaseToken,heartbeat:proof.heartbeat,analytics:validateAnalyticsInput(input.analytics)};
+ }
  if(input.action!=='worker-report'||!uuid.test(input.id||'')||!uuid.test(input.leaseToken||'')||
   !Number.isSafeInteger(input.version)||input.version<1||!workerStatuses.has(input.status)||!messageCodes.has(input.messageCode))fail('INVALID_REQUEST');
  let heartbeat=null;
@@ -57,6 +66,43 @@ export function validateWorkerInput(input){
  if(['active','paused','disconnected'].includes(input.status)&&!heartbeat)fail('INVALID_REQUEST');
  return {action:input.action,id:input.id,version:input.version,leaseToken:input.leaseToken,status:input.status,
   messageCode:input.messageCode,heartbeat,credentialsRemoved:input.credentialsRemoved===true};
+}
+
+const statisticsFields=['netProfit','grossProfit','grossLoss','commission','swap','fees','closedTrades','winningTrades','losingTrades','breakevenTrades'];
+function statistics(source){
+ if(!source||typeof source!=='object'||Array.isArray(source))fail('INVALID_REQUEST');
+ const result={};
+ for(const key of statisticsFields){
+  const value=source[key];
+  if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e12)fail('INVALID_REQUEST');
+  if(key.endsWith('Trades')&&(!Number.isSafeInteger(value)||value<0||value>10000000))fail('INVALID_REQUEST');
+  result[key]=value;
+ }
+ if(result.grossProfit<0||result.grossLoss<0||result.closedTrades!==result.winningTrades+result.losingTrades+result.breakevenTrades||
+  Math.abs(result.netProfit-(result.grossProfit-result.grossLoss+result.commission+result.swap+result.fees))>0.0001)fail('INVALID_REQUEST');
+ return result;
+}
+
+export function validateAnalyticsInput(source){
+ if(!source||typeof source!=='object'||Array.isArray(source)||source.schemaVersion!==1||source.dayBasis!=='broker'||
+  typeof source.currency!=='string'||!/^[A-Z][A-Z0-9]{2,7}$/.test(source.currency)||!Array.isArray(source.daily)||source.daily.length>92)fail('INVALID_REQUEST');
+ const result={schemaVersion:1,dayBasis:'broker',currency:source.currency,...statistics(source)};
+ for(const key of ['asOf','since','currencyDigits','serverUtcOffsetSeconds','excludedMixedPositions']){
+  if(!Number.isSafeInteger(source[key]))fail('INVALID_REQUEST');result[key]=source[key];
+ }
+ if(result.asOf<0||result.since<0||result.since>result.asOf||result.currencyDigits<0||result.currencyDigits>8||Math.abs(result.serverUtcOffsetSeconds)>50400||
+  result.excludedMixedPositions<0||result.excludedMixedPositions>10000000)fail('INVALID_REQUEST');
+ for(const key of ['balance','equity','floatingBot']){
+  if(typeof source[key]!=='number'||!Number.isFinite(source[key])||Math.abs(source[key])>1e12)fail('INVALID_REQUEST');result[key]=source[key];
+ }
+ const dates=new Set();
+ result.daily=source.daily.map(day=>{
+  if(typeof day?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day.date)||dates.has(day.date)||!Number.isFinite(Date.parse(day.date+'T00:00:00Z'))||
+   new Date(day.date+'T00:00:00Z').toISOString().slice(0,10)!==day.date)fail('INVALID_REQUEST');
+  dates.add(day.date);return {date:day.date,...statistics(day)};
+ });
+ if(new TextEncoder().encode(JSON.stringify(result)).byteLength>65536)fail('INVALID_REQUEST');
+ return result;
 }
 
 function base64Bytes(value){

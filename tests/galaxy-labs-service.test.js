@@ -5,6 +5,25 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('loads analytics only through an authenticated private request with a supported period', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'private-session' } } });
+  backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), periodDays: 30, accounts: [], privateKey: 'must-not-leak' } });
+  const result = await galaxyLabs.adminAnalytics(30);
+  expect(result).toMatchObject({ canAdmin: true, periodDays: 30, accounts: [] });
+  expect(result).not.toHaveProperty('privateKey');
+  expect(backend.invoke.mock.calls[0][1]).toMatchObject({ body: { action: 'admin-analytics', periodDays: 30 }, headers: { Authorization: 'Bearer private-session' } });
+  await expect(galaxyLabs.adminAnalytics(365)).rejects.toThrow('Revisa');
+  expect(backend.invoke).toHaveBeenCalledTimes(1);
+});
+
+it('rejects an analytics response without server authorization or a valid server clock', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'private-session' } } });
+  for (const data of [{ canAdmin: false, serverNow: new Date().toISOString(), periodDays: 30, accounts: [] }, { canAdmin: true, serverNow: 'invalid', periodDays: 30, accounts: [] }]) {
+    backend.invoke.mockResolvedValue({ data });
+    await expect(galaxyLabs.adminAnalytics(30)).rejects.toThrow('No pudimos');
+  }
+});
+
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 
 it('requires an authenticated session before sending credentials', async () => {

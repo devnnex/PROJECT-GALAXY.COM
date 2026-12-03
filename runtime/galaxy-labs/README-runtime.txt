@@ -25,9 +25,11 @@ Fixed filesystem and services
   galaxy-labs-terminal@1.service and @2.service
   /var/lib/galaxy-labs/slot-1.json and slot-2.json: root-only persistent state
   terminal/startup.ini: service-owned 600, UTF-16 private credential config
-  terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode
+  terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode and analytics UTC creation cutoff
   terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil
   terminal/MQL5/Files/galaxy-labs-heartbeat.json: private live EA evidence
+  terminal/MQL5/Files/galaxy-labs-analytics.json: private, atomic cumulative telemetry snapshot
+  terminal/MQL5/Files/galaxy-labs-analytics-cutoff.csv: immutable initial broker cutoff for that connection
 
 Provision directories and Wine services before starting the controller.
 Root state directory must be root-owned 700. The service users need private
@@ -55,7 +57,7 @@ POST {action:worker-poll} obtains at most two occupied slots with UUID id,
 slot1/2, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
 desiredState active/paused/disconnected, positive version and leaseToken.
 Every job explicitly includes accountType demo|real, exact matching server
-Deriv-Demo|DerivSVG-Server and expiresAt (ISO UTC timestamp or null).
+Deriv-Demo|DerivSVG-Server, createdAt (ISO UTC creation timestamp), and expiresAt (ISO UTC timestamp or null).
 The two slots are shared across both account types; real does not add slots.
 All reports contain action worker-report, matching id/version/leaseToken,
 sanitized status/messageCode and live heartbeat when available.
@@ -92,10 +94,48 @@ controller never permitted entries. After observing any heartbeat or allowing
 entries, a lost heartbeat makes disconnect wait for verified reconnection
 rather than abandoning potentially open positions.
 Before intentionally stopping a verified-flat account, the root controller
-durably records teardownAuthorizedVersion. If stop/reset fails or the worker
+first sends an accepted final analytics snapshot with the current command
+version and zero positions/orders captured by the EA, then durably records
+teardownAuthorizedVersion. If history/telemetry is temporarily unavailable,
+entries stay paused and removal waits without erasing the last trades.
+If stop/reset fails or the worker
 crashes, later polls retry the idempotent cleanup without requiring heartbeat
 from the intentionally stopped terminal. Such slots are never started again
 until teardown completes and a new connection is safely assigned.
+
+Analytics
+The timer gathers analytics every 30 seconds and after a command-version
+change; no history scanning is added to OnTick. The worker delivers a separate
+worker-analytics request with current id/version/leaseToken and live heartbeat.
+Failed telemetry delivery retries independently of trading control; only an
+accepted snapshot advances the durable lastAnalyticsAsOf marker.
+
+The EA first identifies position IDs whose initial entry used this strategy's
+magic and XAUUSD after the connection's creation cutoff. All BUY/SELL deals for
+those positions count, including manual exits, partial exits, entry commissions,
+swap and deal fees. Deposits, other symbols, manual-origin trades and positions
+opened before connection are excluded. Positions with mixed entry magics or
+netting reversals are excluded completely and reported in excludedMixedPositions.
+The original strategy and account trading settings are not changed.
+
+netProfit is realized DEAL_PROFIT + DEAL_COMMISSION + DEAL_SWAP + DEAL_FEE.
+grossProfit is positive raw DEAL_PROFIT; grossLoss is the absolute value of
+negative raw DEAL_PROFIT. Commission, swap and fees retain their broker signs.
+Closed/winning/losing/breakeven counts use fully closed position IDs only, net
+of their costs at the account's currency precision. Partially realized money
+is included immediately, while its position is counted only when fully closed.
+floatingBot includes floating profit and swap only for eligible live positions.
+Balance and equity are account-wide observations, not profits attributed to the bot.
+
+Snapshot totals cover the connection lifetime; daily rows include the latest
+92 broker-calendar dates, with zero days explicit, and are upserted by the backend.
+Broker dates are intentionally not presented as UTC: MT5 history supplies broker
+time without historical timezone/DST metadata. since/asOf and control timestamps
+are UTC epochs; serverUtcOffsetSeconds is the current observed offset. The initial
+broker cutoff is persisted so later DST changes cannot silently move its boundary.
+The local telemetry reader is capped at128KiB and rejects stale/foreign/malformed
+or nonfinite values, inconsistent nets/counts, duplicate dates and unexpected fields.
+It forwards only whitelisted metrics; credentials never enter analytics payloads.
 
 Testing
   python3 runtime/galaxy-labs/test_worker.py

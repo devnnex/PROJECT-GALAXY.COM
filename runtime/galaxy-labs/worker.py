@@ -2,9 +2,10 @@
 """Two-slot community runtime controller. No inbound listener or credential logging."""
 import base64
 import configparser
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -21,10 +22,24 @@ FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
 HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnabled',
                          'commandVersion','positions','orders')
+ANALYTICS_MONEY = ('netProfit','grossProfit','grossLoss','commission','swap','fees')
+ANALYTICS_COUNTS = ('closedTrades','winningTrades','losingTrades','breakevenTrades')
 
 
 class Rejected(Exception):
     """Only public message codes may leave the runtime controller."""
+
+
+def analytics_since(job):
+    value=job.get('createdAt')
+    if not isinstance(value,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)',value):
+        raise Rejected('WORKER_ERROR')
+    try:
+        result=int(datetime.fromisoformat(value.replace('Z','+00:00')).timestamp())
+        if result<=0: raise ValueError()
+        return result
+    except (ValueError,OverflowError,OSError):
+        raise Rejected('WORKER_ERROR') from None
 
 
 def expiration(job):
@@ -56,6 +71,7 @@ def validate_job(job):
     if job.get('server')!=ACCOUNT_TYPES[job['accountType']][0]:
         raise Rejected('IDENTITY_MISMATCH')
     expiration(job)
+    analytics_since(job)
     if job.get('desiredState') not in ('active','paused','disconnected'):
         raise Rejected('WORKER_ERROR')
     if type(job.get('version')) is not int or not 1<=job['version']<=9007199254740991:
@@ -84,8 +100,8 @@ def atomic_write(path,value,owner=None,encoding='utf-8'):
         if os.path.exists(temporary): os.unlink(temporary)
 
 
-def read_json(path):
-    if path.is_symlink() or path.stat().st_size>16384: raise Rejected('WORKER_ERROR')
+def read_json(path,max_bytes=16384):
+    if path.is_symlink() or path.stat().st_size>max_bytes: raise Rejected('WORKER_ERROR')
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
@@ -101,13 +117,14 @@ def owner(slot):
 
 class Runtime:
     def __init__(self,root='/srv/apps/galaxy-labs',state_root='/var/lib/galaxy-labs',
-                 runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner):
+                 runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner,analytics_sender=None):
         self.root=Path(root)
         self.state_root=Path(state_root)
         self.runner=runner
         self.decrypt=decrypt
         self.clock=clock
         self.owner_resolver=owner_resolver
+        self.analytics_sender=analytics_sender
 
     def state_path(self,slot):
         return self.state_root/('slot-'+str(slot)+'.json')
@@ -170,6 +187,64 @@ class Runtime:
         if any(heartbeat.get(name) is not True for name in FLAGS[2:]): return 'TRADING_NOT_ALLOWED'
         return None
 
+    def analytics(self,job,heartbeat,require_flat=False):
+        """Read only a recent snapshot bound to this connection and its current proof."""
+        if not heartbeat or self.heartbeat_error(job,heartbeat) or heartbeat.get('commandVersion')!=job['version']:
+            return None
+        _,files=self.paths(job['slot'])
+        try:
+            path=files/'galaxy-labs-analytics.json'
+            if not 0<=self.clock()-path.stat().st_mtime<=90: return None
+            source=read_json(path,131072)
+            if not isinstance(source,dict) or any(source.get(key)!=heartbeat.get(key) for key in ('login','server','mode','symbol','period','commandVersion')):
+                return None
+            if any(type(source.get(key)) is not int for key in ('mode','period','commandVersion')): return None
+            if require_flat and any(type(source.get(key)) is not int or source[key]!=0 for key in ('positions','orders')): return None
+            value=source.get('analytics')
+            if not isinstance(value,dict) or value.get('schemaVersion')!=1 or value.get('dayBasis')!='broker': return None
+            for key in ('asOf','since','currencyDigits','serverUtcOffsetSeconds','excludedMixedPositions'):
+                if type(value.get(key)) is not int: return None
+            if not self.clock()-90<=value['asOf']<=self.clock()+10 or value['since']!=analytics_since(job): return None
+            if not 0<=value['currencyDigits']<=8 or not -64800<=value['serverUtcOffsetSeconds']<=64800 or not 0<=value['excludedMixedPositions']<=10000000: return None
+            if not isinstance(value.get('currency'),str) or not re.fullmatch(r'[A-Z][A-Z0-9]{2,7}',value['currency']): return None
+            def amounts(row,extra=()):
+                if any(type(row.get(key)) not in (int,float) or not math.isfinite(row[key]) or abs(row[key])>1e12 for key in ANALYTICS_MONEY+extra): return False
+                if row['grossProfit']<0 or row['grossLoss']<0: return False
+                if abs(row['netProfit']-(row['grossProfit']-row['grossLoss']+row['commission']+row['swap']+row['fees']))>0.00001: return False
+                if any(type(row.get(key)) is not int or not 0<=row[key]<=10000000 for key in ANALYTICS_COUNTS): return False
+                return row['closedTrades']==row['winningTrades']+row['losingTrades']+row['breakevenTrades']
+            if not amounts(value,('balance','equity','floatingBot')): return None
+            daily=value.get('daily')
+            if not isinstance(daily,list) or len(daily)>92: return None
+            seen=set()
+            broker_day=datetime.fromtimestamp(value['asOf']+value['serverUtcOffsetSeconds'],timezone.utc).date()
+            for row in daily:
+                if not isinstance(row,dict) or not amounts(row) or not isinstance(row.get('date'),str): return None
+                parsed=datetime.strptime(row['date'],'%Y-%m-%d').date()
+                if parsed.isoformat()!=row['date'] or row['date'] in seen or not broker_day-timedelta(days=91)<=parsed<=broker_day: return None
+                seen.add(row['date'])
+            fields=('schemaVersion','asOf','since','currency','currencyDigits','dayBasis','serverUtcOffsetSeconds',
+                    'excludedMixedPositions','balance','equity','floatingBot')+ANALYTICS_MONEY+ANALYTICS_COUNTS
+            return {**{key:value[key] for key in fields},'daily':[{key:row[key] for key in ('date',)+ANALYTICS_MONEY+ANALYTICS_COUNTS} for row in daily]}
+        except (OSError,ValueError,KeyError,TypeError,OverflowError,Rejected):
+            return None
+
+    def publish_analytics(self,job,heartbeat,force=False):
+        # Analytics failures never grant entries or stop an otherwise running EA.
+        # During removal, a final accepted snapshot is required before erasing it.
+        if self.analytics_sender is None: return True
+        value=self.analytics(job,heartbeat,require_flat=force)
+        if value is None: return False
+        state=read_json(self.state_path(job['slot']))
+        if state.get('id')!=job['id']: return False
+        if not force and state.get('lastAnalyticsAsOf',0)>=value['asOf']: return True
+        result=self.analytics_sender(dict(action='worker-analytics',id=job['id'],version=job['version'],
+                                         leaseToken=job['leaseToken'],heartbeat=heartbeat,analytics=value))
+        if not isinstance(result,dict) or result.get('accepted') is not True: return False
+        state['lastAnalyticsAsOf']=value['asOf']
+        self.save(job['slot'],state)
+        return True
+
     def initialize(self,job):
         folder,files=self.paths(job['slot'])
         password=self.decrypt(job['encryptedPassword'])
@@ -179,6 +254,7 @@ class Runtime:
         (folder/'terminal').mkdir(parents=True,exist_ok=True,mode=0o700)
         state=dict(id=job['id'],login=job['login'],version=job['version'],entriesEverEnabled=False,
                    accountType=job['accountType'],server=job['server'],
+                   createdAt=job['createdAt'],
                    desiredState=job['desiredState'],started=False,removed=False,startedAt=self.clock())
         self.save(job['slot'],state)
         files.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -188,6 +264,7 @@ class Runtime:
             os.chown(files,*account_owner)
             os.chown(presets,*account_owner)
         (files/'galaxy-labs-heartbeat.json').unlink(missing_ok=True)
+        (files/'galaxy-labs-analytics.json').unlink(missing_ok=True)
         self.command(job,False)
         config=(f"[Common]\nLogin={job['login']}\nServer={job['server']}\nPassword={password}\nKeepPrivate=1\nNewsEnable=0\n"
                 '[Charts]\nMaxBars=5000\nSaveDeleted=0\n'
@@ -195,7 +272,7 @@ class Runtime:
                 '[StartUp]\nExpert=Devnex\\GalaxyLabs\nSymbol=XAUUSD\nPeriod=M5\nExpertParameters=galaxy-labs.set\n')
         atomic_write(folder/'terminal/startup.ini',config,account_owner,encoding='utf-16')
         atomic_write(folder/'terminal/MQL5/Presets/galaxy-labs.set',
-                     'LabsExpectedLogin='+job['login']+'\nLabsAccountMode='+str(ACCOUNT_TYPES[job['accountType']][1])+'\n',
+                     'LabsExpectedLogin='+job['login']+'\nLabsAccountMode='+str(ACCOUNT_TYPES[job['accountType']][1])+'\nLabsAnalyticsSince='+str(analytics_since(job))+'\n',
                      account_owner,encoding='utf-16')
         del password,config
         self.runner(['systemctl','start','galaxy-labs-terminal@'+str(job['slot'])+'.service'])
@@ -215,6 +292,10 @@ class Runtime:
                     return self.report(job,'provisioning','DISCONNECTING',heartbeat)
             if heartbeat and (heartbeat['positions'] or heartbeat['orders']):
                 return self.report(job,'provisioning','OPEN_POSITIONS',heartbeat)
+            if (state.get('entriesEverEnabled') or state.get('heartbeatSeen')) and not self.publish_analytics(job,heartbeat,force=True):
+                return self.report(job,'provisioning','DISCONNECTING',heartbeat)
+            if self.analytics_sender is not None:
+                state.update(read_json(self.state_path(job['slot'])))
             # Persist proof before stopping the process that produces that proof.
             # A crash during reset must resume teardown, never restart trading.
             state['teardownAuthorizedVersion']=job['version']
@@ -237,7 +318,7 @@ class Runtime:
         if state:
             if (state.get('login')!=job['login'] or job['version']<state.get('version',0) or
                 state.get('accountType','demo')!=job['accountType'] or
-                state.get('server','Deriv-Demo')!=job['server']):
+                state.get('server','Deriv-Demo')!=job['server'] or state.get('createdAt',job['createdAt'])!=job['createdAt']):
                 raise Rejected('IDENTITY_MISMATCH')
             if state.get('removed'):
                 if job['desiredState']!='disconnected': raise Rejected('WORKER_ERROR')
@@ -344,7 +425,7 @@ def main():
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     api=API(os.environ['GALAXY_LABS_ENDPOINT'],os.environ['GALAXY_LABS_WORKER_TOKEN'],
             os.environ.get('SUPABASE_ANON_KEY',''))
-    runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')))
+    runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),analytics_sender=api.call)
     while True:
         try:
             response=api.call(dict(action='worker-poll'))
@@ -363,6 +444,11 @@ def main():
                     result=api.call(report)
                     if result.get('accepted') is False and job['desiredState']!='disconnected':
                         runtime.command(job,False)
+                    elif result.get('accepted') is True and report.get('status') in ('active','paused'):
+                        try: runtime.publish_analytics(job,report.get('heartbeat'))
+                        except Exception:
+                            # Telemetry is independent of trading control and retries next poll.
+                            print('Galaxy Labs: analytics delivery pending.',file=sys.stderr,flush=True)
                 except Rejected as error:
                     api.call(runtime.report(job,'error',str(error)))
                 except Exception:

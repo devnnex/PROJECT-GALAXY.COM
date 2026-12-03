@@ -240,7 +240,7 @@ it('preserves live real reservations when the historical and new schema migratio
  for(const file of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql'])
   await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
  const schema=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8');
- const appended=schema.slice(schema.indexOf('-- Galaxy Labs admin controls, explicit demo/real identity'));
+ const appended=schema.slice(schema.indexOf('-- Galaxy Labs admin controls, explicit demo/real identity'),schema.indexOf('-- Galaxy Labs Analytics and connection notifications (2026-12-03).')).trimEnd()+'\n';
  expect(appended.replace('begin;\n\n','').replace(/commit;\n$/,'')).toBe(readFileSync(new URL('../supabase/migrations/20261203020000_galaxy_labs_admin_real.sql',import.meta.url),'utf8'));
  await db.exec(appended);
  expect((await adminState()).adminConnections[0]).toMatchObject({id:row.id,accountType:'real',server:'DerivSVG-Server',expiresAt:before.expiresAt,version:before.version});

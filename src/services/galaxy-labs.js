@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
 
 const safeErrors = {
   REAL_CONSENT_REQUIRED: 'Confirma expresamente que autorizas operaciones con dinero real.',
@@ -49,6 +50,7 @@ async function request(action, payload = {}) {
       throw new Error(publicError(detail));
     }
     if (data?.error) throw new Error(publicError(data));
+    if (action === 'admin-analytics') return normalizeLabsAnalytics(data);
     if (action.startsWith('admin-')) {
       if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
       return { canAdmin: true, serverNow: data.serverNow, receivedAt: Date.now(), workerOnline: data.workerOnline === true, adminConnections: data.adminConnections.map(publicConnection) };
@@ -98,6 +100,10 @@ export const galaxyLabs = {
   resume: (connectionId) => request('resume', { connectionId }),
   disconnect: (connectionId) => request('disconnect', { connectionId }),
   adminStatus: () => request('admin-status'),
+  adminAnalytics(periodDays = 30) {
+    if (![0, 7, 30, 90].includes(periodDays)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
+    return request('admin-analytics', { periodDays });
+  },
   adminDisconnect: (connectionId) => request('admin-disconnect', { connectionId }),
   adminSetExpiry(connectionId, durationSeconds) {
     if (durationSeconds !== null && (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > LABS_MAX_DURATION_SECONDS)) return Promise.reject(new Error(safeErrors.INVALID_DURATION));

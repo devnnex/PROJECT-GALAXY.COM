@@ -14,12 +14,14 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
   if(request.method==='OPTIONS')return new Response('ok',{headers});
   if(request.method!=='POST')return error('INVALID_REQUEST',405);
   let raw;
-  try{raw=await readBoundedJson(request);}catch(failure){return error(failure.message==='BODY_TOO_LARGE'?'INVALID_REQUEST': 'INVALID_REQUEST',failure.message==='BODY_TOO_LARGE'?413:400);}
+  try{raw=await readBoundedJson(request,131072);}catch(failure){return error(failure.message==='BODY_TOO_LARGE'?'INVALID_REQUEST': 'INVALID_REQUEST',failure.message==='BODY_TOO_LARGE'?413:400);}
+  if(raw?.action!=='worker-analytics'&&new TextEncoder().encode(JSON.stringify(raw)).byteLength>8192)return error('INVALID_REQUEST',413);
   try{
    if(typeof raw?.action==='string'&&raw.action.startsWith('worker-')){
     if(!await workerAuthorized(request.headers.get('x-galaxy-labs-worker')||'',workerToken?.()||'',cryptoApi))return error('AUTH_REQUIRED',401);
     const input=validateWorkerInput(raw);
     if(input.action==='worker-poll')return json(await adminRpc('claim_galaxy_lab_jobs',{}));
+    if(input.action==='worker-analytics')return json(await adminRpc('ingest_galaxy_lab_analytics',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,p_heartbeat:input.heartbeat,p_analytics:input.analytics}));
     return json(await adminRpc('report_galaxy_lab',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,
      p_status:input.status,p_message_code:input.messageCode,p_heartbeat:input.heartbeat,p_credentials_removed:input.credentialsRemoved}));
    }
@@ -31,6 +33,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    if(input.action==='status')return json(await userRpc(authorization,'get_galaxy_labs',{}));
    // Admin authorization is checked against auth.users inside each user-JWT RPC.
    if(input.action==='admin-status')return json(await userRpc(authorization,'get_galaxy_labs_admin',{}));
+   if(input.action==='admin-analytics')return json(await userRpc(authorization,'get_galaxy_labs_analytics',{p_period_days:input.periodDays}));
    if(input.action==='admin-disconnect')return json(await userRpc(authorization,'admin_disconnect_galaxy_lab',{p_connection_id:input.connectionId}),202);
    if(input.action==='admin-set-expiry')return json(await userRpc(authorization,'admin_set_galaxy_lab_expiry',{p_connection_id:input.connectionId,p_duration_seconds:input.durationSeconds}),202);
    if(input.action==='connect'){

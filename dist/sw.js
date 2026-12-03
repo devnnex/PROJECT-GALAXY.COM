@@ -1,4 +1,4 @@
-const CACHE = 'galaxy-shell-mx7q34io';
+const CACHE = 'galaxy-shell-mx7vt7gu';
 const SHELL = ['index.html', 'manifest.webmanifest', 'galaxy-icon.svg', 'galaxy-notification.png'];
 const scopedUrl = (path) => new URL(path, self.registration.scope).href;
 self.addEventListener('install', (event) => event.waitUntil(
@@ -40,13 +40,14 @@ self.addEventListener('push', (event) => {
   try { notice = notificationData(event.data?.json()); } catch { /* An empty payload still produces a visible notice. */ }
   const message = notice.type === 'DIRECT_MESSAGE';
   const scanner = notice.type === 'SCANNER_SIGNAL';
+  const labs = notice.type === 'GALAXY_LABS_CONNECTED';
   const display = self.registration.showNotification(notice.title || 'PROJECT GALAXY', {
     body: notice.body || 'Tienes novedades en tu comunidad.',
     icon: scopedUrl('galaxy-notification.png'), badge: scopedUrl('galaxy-notification.png'),
     tag: `galaxy-${notice.id || 'update'}`, data: notice,
     vibrate: [180, 80, 180], renotify: true,
     ...(scanner ? { silent: false, requireInteraction: true, timestamp: Date.parse(notice.createdAt) || Date.now() } : {}),
-    actions: [{ action: 'open', title: message ? 'Ver mensaje' : scanner ? 'Ver señal' : 'Ver reunion' }, { action: 'dismiss', title: 'Cerrar' }],
+    actions: [{ action: 'open', title: message ? 'Ver mensaje' : scanner ? 'Ver señal' : labs ? 'Ver Galaxy Labs' : 'Ver reunion' }, { action: 'dismiss', title: 'Cerrar' }],
   });
   const foreground = scanner ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
     for (const client of clients) client.postMessage({ type: 'GALAXY_SCANNER_PUSH', notice });
@@ -63,7 +64,7 @@ self.addEventListener('notificationclick', (event) => {
     const client = windows.find((item) => { const url = new URL(item.url); return url.origin === scope.origin && url.pathname.startsWith(scope.pathname); });
     if (client) { await client.focus(); client.postMessage({ type: 'GALAXY_NOTIFICATION_OPEN', notice }); return; }
     const url = new URL('index.html', scope);
-    url.searchParams.set('section', notice.type === 'DIRECT_MESSAGE' ? 'messages' : notice.type === 'SCANNER_SIGNAL' ? 'black-trade' : 'meetings');
+    url.searchParams.set('section', notice.type === 'DIRECT_MESSAGE' ? 'messages' : notice.type === 'SCANNER_SIGNAL' ? 'black-trade' : notice.type === 'GALAXY_LABS_CONNECTED' ? 'galaxy-labs' : 'meetings');
     url.searchParams.set('recipient', notice.userId);
     if (notice.type === 'SCANNER_SIGNAL' && /Ruptura\s*777|Galaxy\s+Aurum\s+Bot/i.test(String(notice.title || ''))) url.searchParams.set('strategy', 'aurum');
     if (notice.type === 'DIRECT_MESSAGE') url.searchParams.set('peer', notice.actorId);

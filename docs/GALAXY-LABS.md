@@ -18,6 +18,8 @@ La página oculta un éxito antiguo si la confirmación expira. Desconexiones de
 
 ## Administración y tiempo de uso
 
+La pestaña privada **Analytics** añade rendimiento por cuenta, actividad y archivo de conexiones. El primer inicio operativo confirmado notifica a Elkin en Galaxy; [detalles de Analytics y notificaciones](./GALAXY-LABS-ANALYTICS.md).
+
 Solo la identidad activa y registrada `elkin56ty@gmail.com` puede consultar el panel de cuentas conectadas. PostgreSQL comprueba el correo real de Supabase Auth y el estado del perfil; un rol ADMIN o un campo enviado por el navegador no concede este acceso. La lista muestra nombre, usuario, correo, login MT5, tipo demo/real, estado y tiempo restante. Nunca muestra contraseñas, ciphertext ni tokens.
 
 El propietario puede solicitar la desconexión de una cuenta específica, asignarle una duración desde ahora o quitarle el límite. El formulario permite entre un minuto y 30 días. El vencimiento se guarda en UTC en el servidor y el contador del navegador usa ese reloj como referencia.
@@ -41,7 +43,7 @@ Los identificadores de cuentas protegidas se guardan en configuración privada y
 
 ## Despliegue
 
-- Migraciones: `supabase/migrations/20261203010000_galaxy_labs.sql` y `20261203020000_galaxy_labs_admin_real.sql`; ambas están incluidas al final de `schema.sql`.
+- Migraciones: `supabase/migrations/20261203010000_galaxy_labs.sql`, `20261203020000_galaxy_labs_admin_real.sql` y `20261203030000_galaxy_labs_analytics.sql`; están incluidas al final de `schema.sql`.
 - Edge Function: `supabase/functions/galaxy-labs`.
 - Controlador y wrapper: `runtime/galaxy-labs`.
 - Activación: `node scripts/deploy-galaxy-labs.mjs`, con el perfil Supabase existente y SSH `nod-vps` disponibles.

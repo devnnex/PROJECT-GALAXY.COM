@@ -1,7 +1,7 @@
 import { lockAppScroll } from '../services/lock-app-scroll';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, Check, CheckCheck, ChevronRight, RefreshCw, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronRight, FlaskConical, RefreshCw, X } from 'lucide-react';
 import { ScannerNotificationLabel } from './BlackGalaxyTrade';
 import '../notification-center.css';
 
@@ -33,7 +33,7 @@ export default function NotificationCenter({ items, unread, busy, error, cleared
       <div className="notification-center-filters" role="group" aria-label={english ? 'Notification filter' : 'Filtro de notificaciones'}>{[['ALL', english ? 'This reading' : 'Esta lectura'], ['UNREAD', english ? 'New arrivals' : 'Nuevas']].map(([value, label]) => <button key={value} aria-pressed={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{label}<span>{value === 'ALL' ? items.length : unread}</span></button>)}</div>
       <div className="notification-center-list" tabIndex={0} aria-label={english ? 'Notification list' : 'Lista de notificaciones'}>
         {visible.map((notice) => <button key={notice.id} className={`notification-center-row ${notice.readAt ? 'read' : 'unread'}`} onClick={() => onOpen(notice)}>
-          <span className="notification-center-icon">{notice.type === 'SCANNER_SIGNAL' ? <img src={`${import.meta.env.BASE_URL}galaxy-notification.png`} alt="Galaxy" /> : <Bell size={17} />}</span>
+          <span className="notification-center-icon">{notice.type === 'SCANNER_SIGNAL' ? <img src={`${import.meta.env.BASE_URL}galaxy-notification.png`} alt="Galaxy" /> : notice.type === 'GALAXY_LABS_CONNECTED' ? <FlaskConical size={19} /> : <Bell size={17} />}</span>
           <span className="notification-center-copy"><strong>{notice.type === 'SCANNER_SIGNAL' ? <ScannerNotificationLabel notice={notice} /> : notice.title}</strong><span className="notification-center-body">{String(notice.body || notice.meetingTitle || (english ? 'Account activity' : 'Actividad de tu cuenta')).split('|').map((part, index) => <span key={index}>{part.trim()}</span>)}</span><span className="notification-center-meta"><time dateTime={notice.createdAt}>{time(notice.createdAt)}</time><span>{notice.readAt ? <><Check size={12} />{english ? 'Read' : 'Leída'}</> : english ? 'New' : 'Nueva'}</span></span></span>
           <ChevronRight className="notification-center-arrow" size={15} />
         </button>)}

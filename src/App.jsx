@@ -315,6 +315,7 @@ function AppShell({ user, onUserChange, onLogout }) {
       if (!notice || notice.userId !== user.id) return;
       if (notice.type === 'DIRECT_MESSAGE') { setMessagePeer(notice.actorId || ''); navigate('messages'); }
       else if (notice.type === 'SCANNER_SIGNAL') { selectScannerNoticeStrategy(notice); navigate('black-trade'); }
+      else if (notice.type === 'GALAXY_LABS_CONNECTED') navigate('galaxy-labs');
       else {
         navigate('meetings');
         if (/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(notice.roomCode || '')) setJoinRequest({ roomCode: notice.roomCode, id: Date.now() });
@@ -322,7 +323,7 @@ function AppShell({ user, onUserChange, onLogout }) {
     };
     const params = new URLSearchParams(location.search);
     if (params.has('recipient')) {
-      open({ userId: params.get('recipient'), type: params.get('section') === 'messages' ? 'DIRECT_MESSAGE' : params.get('section') === 'black-trade' ? 'SCANNER_SIGNAL' : 'MEETING_AVAILABLE', actorId: params.get('peer'), roomCode: params.get('room') });
+      open({ userId: params.get('recipient'), type: params.get('section') === 'messages' ? 'DIRECT_MESSAGE' : params.get('section') === 'black-trade' ? 'SCANNER_SIGNAL' : params.get('section') === 'galaxy-labs' ? 'GALAXY_LABS_CONNECTED' : 'MEETING_AVAILABLE', actorId: params.get('peer'), roomCode: params.get('room') });
       const clean = new URL(location.href);
       for (const key of ['recipient', 'section', 'peer', 'room']) clean.searchParams.delete(key);
       history.replaceState({}, '', clean.href);
@@ -424,6 +425,7 @@ function AppShell({ user, onUserChange, onLogout }) {
     if (notice.type === 'MEETING_ADMITTED' && notice.roomCode) setJoinRequest({ roomCode: notice.roomCode, id: Date.now() });
     if (notice.type === 'DIRECT_MESSAGE') { setMessagePeer(notice.actorId || ''); navigate('messages'); }
     else if (notice.type === 'SCANNER_SIGNAL') { selectScannerNoticeStrategy(notice); navigate('black-trade'); }
+    else if (notice.type === 'GALAXY_LABS_CONNECTED') navigate('galaxy-labs');
     else if (notice.meetingId) { if (notice.type === 'MEETING_AVAILABLE' && notice.roomCode) setJoinRequest({ roomCode: notice.roomCode, id: Date.now() }); navigate('meetings'); }
     else toast(notice.title, 'info');
   };
