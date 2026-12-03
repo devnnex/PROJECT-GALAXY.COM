@@ -63,6 +63,21 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
   </section>;
 }
 
+export function LabsAccountPanel({ state, loading, stale, busy, onConnect, onAction, onRefresh, accountKey }) {
+  if (state?.connection) return <LabsConnectionCard state={state} busy={busy} stale={stale} onAction={onAction} />;
+  if (!loading && !stale && state?.capacity === 2 && state.available === 0) return <section className="gl-connect-card gl-full-card" aria-labelledby="gl-full-title">
+    <div className="gl-section-icon"><FlaskConical size={25} /></div>
+    <div className="gl-card-eyebrow">LOS DOS CUPOS ESTÁN OCUPADOS</div>
+    <h2 id="gl-full-title">Laboratorio completo</h2>
+    <p className="gl-card-intro">Los dos cupos están ocupados. No tienes una cuenta vinculada en este momento. Cuando se libere un lugar, podrás conectar tu cuenta demo desde aquí.</p>
+    <div className="gl-full-orbits" aria-hidden="true"><span><FlaskConical size={30} /><i /></span><span><FlaskConical size={30} /><i /></span></div>
+    <p className="gl-full-note">La disponibilidad se actualiza automáticamente. Los cupos no se reservan mientras esperas.</p>
+    <button className="gl-secondary-action" type="button" disabled={busy} onClick={onRefresh}><RefreshCw size={16} />Comprobar disponibilidad</button>
+    <div className="gl-private-note"><LockKeyhole size={14} /><span>Introduce tus datos de MT5 únicamente cuando haya un cupo disponible.</span></div>
+  </section>;
+  return <LabsConnectForm key={accountKey} state={state} loading={loading} stale={stale} busy={busy} onConnect={onConnect} />;
+}
+
 export function LabsConnectionCard({ state, busy, stale, onAction = () => {} }) {
   const connection = state.connection;
   const presentation = stale ? { key: 'reconnecting', label: 'Actualizando tu conexión', detail: 'No pudimos verificar el estado actual. Conservamos tu conexión mientras recuperamos la información.', tone: 'pending' } : labsConnectionState(state);
@@ -86,12 +101,12 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {} }) 
     <div className="gl-fixed-settings"><span><b>Deriv-Demo</b><small>Servidor</small></span><span><b>XAUUSD</b><small>Instrumento</small></span><span><b>M5</b><small>Temporalidad</small></span></div>
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
-    <div className="gl-connection-actions">{presentation.key === 'active' && <button className="gl-secondary-action" disabled={busy || !verified} onClick={() => onAction('pause')}><Pause size={16} />Pausar entradas</button>}{presentation.key === 'paused' && <button className="gl-primary-action" disabled={busy || !verified} onClick={() => onAction('resume')}><Play size={16} />Reanudar entradas</button>}{connection.desiredState !== 'disconnected' && <button className="gl-disconnect-action" disabled={busy} onClick={() => onAction('disconnect')}><Unplug size={15} />Desconectar cuenta</button>}</div>
+    <div className="gl-connection-actions">{presentation.key === 'active' && <button className="gl-secondary-action" disabled={busy || !verified} onClick={() => onAction('pause')}><Pause size={16} />Pausar entradas</button>}{presentation.key === 'paused' && <button className="gl-primary-action" disabled={busy || !verified} onClick={() => onAction('resume')}><Play size={16} />Reanudar entradas</button>}{connection.desiredState !== 'disconnected' && <button className="gl-disconnect-action" disabled={busy} onClick={() => onAction('disconnect')}><Unplug size={15} />Desconectar cuenta {connection.login}</button>}</div>
     <div className="gl-private-note"><ShieldCheck size={15} /><span>Pausar entradas mantiene la gestión del stop y del trailing de las posiciones existentes.</span></div>
   </section>;
 }
 
-function DisconnectConfirmation({ busy, onCancel, onConfirm }) {
+function DisconnectConfirmation({ connection, busy, onCancel, onConfirm }) {
   const panel = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -107,12 +122,12 @@ function DisconnectConfirmation({ busy, onCancel, onConfirm }) {
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('keydown', key); previous?.focus(); };
   }, [onCancel, busy]);
-  return <div className="gl-confirm-overlay"><section className="gl-confirm-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-disconnect-title" aria-describedby="gl-disconnect-detail"><Unplug size={28} /><h2 id="gl-disconnect-title">¿Desconectar tu cuenta?</h2><p id="gl-disconnect-detail">Solicitaremos detener nuevas entradas; el cambio requiere confirmación del servidor. Si hay posiciones abiertas, el bot mantendrá su protección hasta que se cierren. El cupo se libera al finalizar; desconectar no cierra operaciones inmediatamente.</p><div><button className="gl-secondary-action" disabled={busy} onClick={onCancel}>Conservar conexión</button><button className="gl-primary-action" disabled={busy} onClick={onConfirm}>{busy ? 'Solicitando…' : 'Solicitar desconexión'}</button></div></section></div>;
+  return <div className="gl-confirm-overlay"><section className="gl-confirm-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-disconnect-title" aria-describedby="gl-disconnect-detail"><Unplug size={28} /><h2 id="gl-disconnect-title">¿Desconectar la cuenta {connection.login}?</h2><p id="gl-disconnect-detail">Solicitaremos detener nuevas entradas; el cambio requiere confirmación del servidor. Si hay posiciones abiertas, el bot mantendrá su protección hasta que se cierren. El cupo se libera al finalizar; desconectar no cierra operaciones inmediatamente.</p><div><button className="gl-secondary-action" disabled={busy} onClick={onCancel}>Conservar conexión</button><button className="gl-primary-action" disabled={busy} onClick={onConfirm}>{busy ? 'Solicitando…' : 'Solicitar desconexión'}</button></div></section></div>;
 }
 
 export default function GalaxyLabs({ user }) {
   const [state, setState] = useState(null), [loading, setLoading] = useState(true), [stale, setStale] = useState(false);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirm, setConfirm] = useState(null);
   const [owner, setOwner] = useState(user?.id);
   const alive = useRef(false), pending = useRef(false), revision = useRef(0), watcher = useRef(null);
   useEffect(() => {
@@ -126,11 +141,14 @@ export default function GalaxyLabs({ user }) {
     watcher.current = resource;
     return () => { alive.current = false; revision.current++; resource.stop(); };
   }, [user?.id]);
-  const action = async (name, payload) => {
+  const action = async (name, payload, target = state?.connection) => {
     if (pending.current) return;
+    if (name !== 'connect' && (!target?.id || target.id !== state?.connection?.id)) {
+      setConfirm(null); setError('La conexión cambió. Revisa la cuenta vinculada antes de continuar.'); watcher.current?.refresh(); return;
+    }
     pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
     try {
-      const next = name === 'connect' ? await galaxyLabs.connect(payload) : await galaxyLabs[name](state.connection.id);
+      const next = name === 'connect' ? await galaxyLabs.connect(payload) : await galaxyLabs[name](target.id);
       if (alive.current && version === revision.current) { setState(next); setStale(false); setLoading(false); setConfirm(false); }
     } catch (cause) {
       if (alive.current && version === revision.current) { setError(cause.message); setStale(true); setConfirm(false); }
@@ -139,7 +157,7 @@ export default function GalaxyLabs({ user }) {
         if (alive.current) { setBusy(false); watcher.current?.refresh(); } }
     }
   };
-  const requestAction = (name) => name === 'disconnect' ? setConfirm(true) : action(name);
+  const requestAction = (name) => name === 'disconnect' ? setConfirm({ id: state.connection.id, login: state.connection.login }) : action(name);
   const closeConfirm = useCallback(() => setConfirm(false), []);
   const visibleState = owner === user?.id ? state : null;
   return <section className="gl-page" aria-labelledby="gl-title">
@@ -147,8 +165,8 @@ export default function GalaxyLabs({ user }) {
     <div className="gl-status-bar"><span className={`gl-lab-status ${!loading && !stale && visibleState?.workerOnline ? 'online' : ''}`}><i />{loading ? 'Comprobando laboratorio' : stale ? 'Estado sin verificar' : visibleState?.workerOnline ? 'Laboratorio disponible' : 'Laboratorio sin conexión'}</span><span>Deriv-Demo <b>·</b> XAUUSD <b>·</b> M5</span><button type="button" disabled={busy} onClick={() => watcher.current?.refresh()} aria-label="Actualizar estado del laboratorio"><RefreshCw size={15} />Actualizar</button></div>
     {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
     {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
-    <div className="gl-workspace">{visibleState?.connection ? <LabsConnectionCard state={visibleState} busy={busy} stale={stale} onAction={requestAction} /> : <LabsConnectForm key={user?.id} state={visibleState} loading={loading} stale={stale} busy={busy} onConnect={(payload) => action('connect', payload)} />}<aside className="gl-lab-aside"><LabsCapacity state={visibleState} loading={loading} stale={stale} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos que pertenece al servidor demo y permite operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
+    <div className="gl-workspace"><LabsAccountPanel state={visibleState} loading={loading} stale={stale} busy={busy} accountKey={user?.id} onConnect={(payload) => action('connect', payload)} onAction={requestAction} onRefresh={() => watcher.current?.refresh()} /><aside className="gl-lab-aside"><LabsCapacity state={visibleState} loading={loading} stale={stale} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos que pertenece al servidor demo y permite operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
     <footer className="gl-footer"><FlaskConical size={18} /><p><strong>Estamos en laboratorio.</strong> Solo cuentas demo, sin dinero real. Los resultados de las pruebas no garantizan rendimiento futuro.</p><span>GALAXY LABS / EXPERIMENTAL</span></footer>
-    {confirm && <DisconnectConfirmation busy={busy} onCancel={closeConfirm} onConfirm={() => action('disconnect')} />}
+    {confirm && <DisconnectConfirmation connection={confirm} busy={busy} onCancel={closeConfirm} onConfirm={() => action('disconnect', undefined, confirm)} />}
   </section>;
 }

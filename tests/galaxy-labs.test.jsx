@@ -2,10 +2,43 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 vi.mock('../src/services/supabase', () => ({ supabase: {} }));
-import { LabsCapacity, LabsConnectionCard, LabsConnectForm } from '../src/components/GalaxyLabs';
+import { LabsCapacity, LabsConnectionCard, LabsConnectForm, LabsAccountPanel } from '../src/components/GalaxyLabs';
 
 const ready = { capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null };
 const form = (state, extra = {}) => renderToStaticMarkup(<LabsConnectForm state={state} loading={false} stale={false} busy={false} {...extra} />);
+const panel = (state, extra = {}) => renderToStaticMarkup(<LabsAccountPanel state={state} loading={false} stale={false} busy={false} {...extra} />);
+
+it('replaces enrollment with the connected account controls even when all slots are occupied', () => {
+  const html = panel({ ...ready, occupied: 2, available: 0, connection: { id: 'owned', login: '12345', status: 'active', desiredState: 'active', lastHeartbeatAt: new Date().toISOString() } });
+  expect(html).toContain('Desconectar cuenta 12345');
+  expect(html).toContain('Bot operativo');
+  expect(html).not.toContain('name="password"');
+  expect(html).not.toContain('Laboratorio completo');
+});
+
+it('returns enrollment only after confirmed removal when a slot is available', () => {
+  const draining = panel({ ...ready, occupied: 1, available: 1, connection: { id: 'owned', login: '12345', status: 'disconnecting', desiredState: 'disconnected' } });
+  expect(draining).toContain('Desconexión en proceso');
+  expect(draining).not.toContain('name="password"');
+  const removed = panel({ ...ready, occupied: 1, available: 1, connection: null });
+  expect(removed).toContain('Conecta tu cuenta demo');
+  expect(removed).toContain('name="password"');
+});
+
+it('shows a separate full laboratory view without credential fields after removal if capacity was taken', () => {
+  const html = panel({ ...ready, occupied: 2, available: 0 });
+  expect(html).toContain('Laboratorio completo');
+  expect(html).toContain('Los dos cupos están ocupados');
+  expect(html).toContain('Comprobar disponibilidad');
+  expect(html).not.toContain('<form');
+  expect(html).not.toContain('name="password"');
+  expect(html).not.toContain('Desconectar cuenta');
+});
+
+it('does not assert the laboratory is full with unverified capacity', () => {
+  expect(panel({ ...ready, occupied: 2, available: 0 }, { stale: true })).not.toContain('Laboratorio completo');
+  expect(panel(null, { loading: true })).not.toContain('Laboratorio completo');
+});
 
 it('keeps connection enrollment disabled until capacity and the worker are verified', () => {
   for (const state of [null, { ...ready, workerOnline: false }, { ...ready, available: 0, occupied: 2 }]) {
