@@ -1,0 +1,22 @@
+{
+  "width": 1122,
+  "height": 1402,
+  "transparentPixels": 973877,
+  "partialAlphaPixels": 598968,
+  "corners": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "webBytes": 1276452,
+  "master": {
+    "width": 6146,
+    "height": 7680,
+    "bytes": 18105032,
+    "method": "High-quality resampling from the generated transparent source; not native 8K generation."
+  },
+  "webPath": "public/galaxy-labs-flasks-transparent.png",
+  "masterPath": "assets/source/galaxy-labs-flasks-transparent-8k.png",
+  "webOptimization": "Lossless PNG metadata stripping and smallest compatible DEFLATE stream; RGBA unchanged."
+}

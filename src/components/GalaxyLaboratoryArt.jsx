@@ -4,7 +4,7 @@ import '../galaxy-laboratory-art.css';
 export default function GalaxyLaboratoryArt() {
   const id = useId().replace(/:/g, '');
   return <div className="gl-bottle-art" aria-hidden="true">
-    <img src={`${import.meta.env.BASE_URL}galaxy-labs-flasks.webp`} width="1122" height="1402" alt="" decoding="async" />
+    <img src={`${import.meta.env.BASE_URL}galaxy-labs-flasks-transparent.png`} width="1122" height="1402" alt="" decoding="async" />
     <svg className="gl-bottle-effects" viewBox="0 0 1122 1402" fill="none">
       <defs><clipPath id={`${id}-violet`}><path d="M563 680Q795 712 1033 676L1040 964Q1049 1093 831 1094L717 1090Q542 1084 540 969Z" /></clipPath><clipPath id={`${id}-cyan`}><path d="M112 930Q262 951 432 906L453 1041Q470 1128 301 1133Q149 1147 129 1050Z" /></clipPath></defs>
       {[['violet', 27, 565, 455, 1069, 385], ['cyan', 17, 141, 275, 1103, 180]].map(([color, count, left, width, bottom, rise]) => <g key={color} clipPath={`url(#${id}-${color})`} className={`gl-bottle-particles ${color}`}>
