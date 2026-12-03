@@ -91,4 +91,41 @@ it('forwards only the agreed runtime proof and strips arbitrary worker report fi
  expect(response.status).toBe(200);expect(await response.text()).not.toContain(password);
  const invalid={action:'worker-report',id:member.id,leaseToken:member.id,version:2,status:'active',messageCode:'ACTIVE',heartbeat:{...proof,connected:'true'}};
  expect(()=>validateWorkerInput(invalid)).toThrow('INVALID_REQUEST');
+ for(const field of ['login','server','symbol'])expect(()=>validateWorkerInput({...invalid,heartbeat:{...proof,[field]:123}})).toThrow('INVALID_REQUEST');
+});
+
+it('requires separate real-order consent and selects only the fixed account server',async()=>{
+ const base={action:'connect',login:'100001',password,accountType:'real',server:'DerivSVG-Server',consent:true};
+ expect(()=>validateMemberInput(base)).toThrow('REAL_CONSENT_REQUIRED');
+ for(const update of [{accountType:'REAL'},{accountType:null},{server:'Deriv-Demo'},{server:'attacker.example'},{realConsent:'true'}])
+  expect(()=>validateMemberInput({...base,realConsent:true,...update})).toThrow();
+ const h=harness();expect((await h.handler(req({...base,realConsent:true}))).status).toBe(202);
+ expect(h.adminRpc).toHaveBeenCalledWith('reserve_galaxy_lab',expect.objectContaining({p_account_type:'real'}));
+ expect(validateMemberInput({action:'connect',login:'100001',password,consent:true}).accountType).toBe('demo');
+});
+
+it('routes every admin action through the caller JWT without trusting supplied identity or profile email',async()=>{
+ const h=harness({authenticate:async()=>({...member,email:'elkin56ty@gmail.com'})});
+ for(const [body,name,args] of [
+  [{action:'admin-status'},'get_galaxy_labs_admin',{}],
+  [{action:'admin-disconnect',connectionId:member.id},'admin_disconnect_galaxy_lab',{p_connection_id:member.id}],
+  [{action:'admin-set-expiry',connectionId:member.id,durationSeconds:60},'admin_set_galaxy_lab_expiry',{p_connection_id:member.id,p_duration_seconds:60}],
+  [{action:'admin-set-expiry',connectionId:member.id,durationSeconds:null},'admin_set_galaxy_lab_expiry',{p_connection_id:member.id,p_duration_seconds:null}],
+ ]){
+  expect((await h.handler(req({...body,userId:'forged',email:'elkin56ty@gmail.com'}))).status).toBe(body.action==='admin-status'?200:202);
+  expect(h.userRpc).toHaveBeenLastCalledWith('Bearer fixture',name,args);
+ }
+ expect(h.adminRpc).not.toHaveBeenCalled();
+ const denied=harness({userRpc:async()=>{throw new Error('ACCESS_DENIED');}});
+ expect((await denied.handler(req({action:'admin-status'}))).status).toBe(403);
+});
+
+it('validates timer bounds and exposes only stable expiry/consent errors',async()=>{
+ for(const durationSeconds of [undefined,0,-1,2592001,1.5,'60',true])
+  expect(()=>validateMemberInput({action:'admin-set-expiry',connectionId:member.id,durationSeconds})).toThrow('INVALID_REQUEST');
+ for(const durationSeconds of [1,2592000,null])expect(validateMemberInput({action:'admin-set-expiry',connectionId:member.id,durationSeconds}).durationSeconds).toBe(durationSeconds);
+ const expired=harness({userRpc:async()=>{throw new Error('ACCOUNT_EXPIRED');}});
+ expect((await expired.handler(req({action:'resume',connectionId:member.id}))).status).toBe(409);
+ const h=harness();const response=await h.handler(req({action:'connect',login:'100001',password,accountType:'real',consent:true}));
+ expect(response.status).toBe(400);expect(await response.json()).toMatchObject({code:'REAL_CONSENT_REQUIRED'});expect(h.adminRpc).not.toHaveBeenCalled();
 });

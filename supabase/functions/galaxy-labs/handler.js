@@ -29,16 +29,20 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    if(!profile||profile.status!=='ACTIVE'||profile.isGuest===true||profile.is_guest===true)return error('ACCESS_DENIED',403);
    const input=validateMemberInput(raw);
    if(input.action==='status')return json(await userRpc(authorization,'get_galaxy_labs',{}));
+   // Admin authorization is checked against auth.users inside each user-JWT RPC.
+   if(input.action==='admin-status')return json(await userRpc(authorization,'get_galaxy_labs_admin',{}));
+   if(input.action==='admin-disconnect')return json(await userRpc(authorization,'admin_disconnect_galaxy_lab',{p_connection_id:input.connectionId}),202);
+   if(input.action==='admin-set-expiry')return json(await userRpc(authorization,'admin_set_galaxy_lab_expiry',{p_connection_id:input.connectionId,p_duration_seconds:input.durationSeconds}),202);
    if(input.action==='connect'){
     const encrypted=await encryptPassword(input.password,publicKey?.()||'',cryptoApi);
-    await adminRpc('reserve_galaxy_lab',{p_user:profile.id,p_login:input.login,p_encrypted_password:encrypted});
+    await adminRpc('reserve_galaxy_lab',{p_user:profile.id,p_login:input.login,p_encrypted_password:encrypted,p_account_type:input.accountType});
     // A reservation is not a verified connection. The worker alone can mark it active.
     return json(await userRpc(authorization,'get_galaxy_labs',{}),202);
    }
    return json(await userRpc(authorization,'request_galaxy_lab_action',{p_connection_id:input.connectionId,p_action:input.action}),202);
   }catch(failure){
    const code=MEMBER_ERRORS.has(failure?.message)?failure.message:'SERVICE_UNAVAILABLE';
-   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE'].includes(code)?409:
+   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED'].includes(code)?409:
     code==='RATE_LIMITED'?429:code==='ACCESS_DENIED'?403:code==='AUTH_REQUIRED'?401:code==='CONNECTION_NOT_FOUND'?404:
     code==='WORKER_OFFLINE'||code==='SERVICE_UNAVAILABLE'?503:400;
    return error(code,status);

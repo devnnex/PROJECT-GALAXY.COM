@@ -45,8 +45,10 @@ try {
     'sudo -n base64 -w0 /etc/galaxy-labs/public.der'])).trim();
   if(!/^[A-Za-z0-9+/=]{300,}$/.test(publicKey)) throw new Error('INVALID_PUBLIC_KEY');
   phase='database migration';
-  const migration=await readFile(join(root,'supabase/migrations/20261203010000_galaxy_labs.sql'),'utf8');
-  await cliRun(['db','query',`--remote=${project}`],{input:`begin;\n${migration}\ncommit;`});
+  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql']) {
+    const migration=await readFile(join(root,'supabase/migrations',name),'utf8');
+    await cliRun(['db','query',`--remote=${project}`],{input:`begin;\n${migration}\ncommit;`});
+  }
   await cliRun(['db','query',`--remote=${project}`],{input:'insert into public.galaxy_labs_protected_accounts(login) values '
     +protectedLogins.map(login=>`('${login}')`).join(',')+' on conflict(login) do nothing;'});
   console.log('Galaxy Labs: two-slot database and permissions deployed.');

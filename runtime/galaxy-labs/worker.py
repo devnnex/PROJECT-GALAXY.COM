@@ -1,7 +1,8 @@
 #!/usr/bin/python3
-"""Two-slot demo runtime controller. No inbound listener or credential logging."""
+"""Two-slot community runtime controller. No inbound listener or credential logging."""
 import base64
 import configparser
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -14,7 +15,7 @@ import time
 import urllib.request
 import uuid
 
-SERVER = 'Deriv-Demo'
+ACCOUNT_TYPES = {'demo':('Deriv-Demo',0),'real':('DerivSVG-Server',2)}
 OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','').split(',')))
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
@@ -24,6 +25,19 @@ HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnable
 
 class Rejected(Exception):
     """Only public message codes may leave the runtime controller."""
+
+
+def expiration(job):
+    value=job.get('expiresAt')
+    if 'expiresAt' not in job: raise Rejected('WORKER_ERROR')
+    if value is None: return None
+    if not isinstance(value,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)',value):
+        raise Rejected('WORKER_ERROR')
+    try:
+        parsed=datetime.fromisoformat(value.replace('Z','+00:00'))
+        return parsed.timestamp()
+    except (ValueError,OverflowError,OSError):
+        raise Rejected('WORKER_ERROR') from None
 
 
 def validate_job(job):
@@ -37,8 +51,11 @@ def validate_job(job):
     login=job.get('login')
     if not isinstance(login,str) or not re.fullmatch(r'[1-9][0-9]{0,17}',login) or login in OWNER_LOGINS:
         raise Rejected('IDENTITY_MISMATCH')
-    if job.get('server',SERVER)!=SERVER:
-        raise Rejected('ACCOUNT_NOT_DEMO')
+    if not isinstance(job.get('accountType'),str) or job['accountType'] not in ACCOUNT_TYPES:
+        raise Rejected('ACCOUNT_TYPE_MISMATCH')
+    if job.get('server')!=ACCOUNT_TYPES[job['accountType']][0]:
+        raise Rejected('IDENTITY_MISMATCH')
+    expiration(job)
     if job.get('desiredState') not in ('active','paused','disconnected'):
         raise Rejected('WORKER_ERROR')
     if type(job.get('version')) is not int or not 1<=job['version']<=9007199254740991:
@@ -106,8 +123,14 @@ class Runtime:
 
     def command(self,job,enabled):
         _,files=self.paths(job['slot'])
+        now=self.clock()
+        deadline=expiration(job)
+        enabled=enabled and (deadline is None or now<deadline)
+        valid_until=int(min(now+60,deadline)) if enabled and deadline is not None else int(now)+60
+        # Disabled commands must remain readable after expiry so pause/disconnect
+        # can acknowledge a newer command version while stop management continues.
         atomic_write(files/'galaxy-labs-control.csv',
-                     f"{job['version']},{1 if enabled else 0},{int(self.clock())+60}\n",
+                     f"{job['version']},{1 if enabled else 0},{valid_until}\n",
                      self.owner_resolver(job['slot']))
 
     def report(self,job,status,code,heartbeat=None,**extra):
@@ -117,7 +140,7 @@ class Runtime:
         return result
 
     def removed_heartbeat(self,job):
-        return dict(login=job['login'],server=SERVER,mode=0,symbol='XAUUSD',period=5,
+        return dict(login=job['login'],server=job['server'],mode=ACCOUNT_TYPES[job['accountType']][1],symbol='XAUUSD',period=5,
                     initialized=False,connected=False,terminalTradeAllowed=False,mqlTradeAllowed=False,
                     accountTradeAllowed=False,accountExpertAllowed=False,entryEnabled=False,
                     commandVersion=job['version'],positions=0,orders=0)
@@ -137,9 +160,10 @@ class Runtime:
             return None
 
     def heartbeat_error(self,job,heartbeat):
-        if heartbeat.get('mode')!=0: return 'ACCOUNT_NOT_DEMO'
-        if (str(heartbeat.get('login'))!=job['login'] or heartbeat.get('server')!=SERVER or
-            heartbeat.get('symbol')!='XAUUSD' or heartbeat.get('period')!=5):
+        if type(heartbeat.get('mode')) is not int or heartbeat['mode']!=ACCOUNT_TYPES[job['accountType']][1]:
+            return 'ACCOUNT_TYPE_MISMATCH'
+        if (heartbeat.get('login')!=job['login'] or heartbeat.get('server')!=job['server'] or
+            heartbeat.get('symbol')!='XAUUSD' or type(heartbeat.get('period')) is not int or heartbeat['period']!=5):
             return 'IDENTITY_MISMATCH'
         if heartbeat.get('connected') is not True: return 'CONNECTION_LOST'
         if heartbeat.get('initialized') is not True: return 'INITIALIZATION_FAILED'
@@ -154,6 +178,7 @@ class Runtime:
         account_owner=self.owner_resolver(job['slot'])
         (folder/'terminal').mkdir(parents=True,exist_ok=True,mode=0o700)
         state=dict(id=job['id'],login=job['login'],version=job['version'],entriesEverEnabled=False,
+                   accountType=job['accountType'],server=job['server'],
                    desiredState=job['desiredState'],started=False,removed=False,startedAt=self.clock())
         self.save(job['slot'],state)
         files.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -164,13 +189,14 @@ class Runtime:
             os.chown(presets,*account_owner)
         (files/'galaxy-labs-heartbeat.json').unlink(missing_ok=True)
         self.command(job,False)
-        config=(f"[Common]\nLogin={job['login']}\nServer={SERVER}\nPassword={password}\nKeepPrivate=1\nNewsEnable=0\n"
+        config=(f"[Common]\nLogin={job['login']}\nServer={job['server']}\nPassword={password}\nKeepPrivate=1\nNewsEnable=0\n"
                 '[Charts]\nMaxBars=5000\nSaveDeleted=0\n'
                 '[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=0\nAccount=1\nProfile=1\n'
                 '[StartUp]\nExpert=Devnex\\GalaxyLabs\nSymbol=XAUUSD\nPeriod=M5\nExpertParameters=galaxy-labs.set\n')
         atomic_write(folder/'terminal/startup.ini',config,account_owner,encoding='utf-16')
         atomic_write(folder/'terminal/MQL5/Presets/galaxy-labs.set',
-                     'LabsExpectedLogin='+job['login']+'\n',account_owner,encoding='utf-16')
+                     'LabsExpectedLogin='+job['login']+'\nLabsAccountMode='+str(ACCOUNT_TYPES[job['accountType']][1])+'\n',
+                     account_owner,encoding='utf-16')
         del password,config
         self.runner(['systemctl','start','galaxy-labs-terminal@'+str(job['slot'])+'.service'])
         state['started']=True
@@ -209,7 +235,9 @@ class Runtime:
             if not state.get('removed'): raise Rejected('WORKER_ERROR')
             state=None
         if state:
-            if state.get('login')!=job['login'] or job['version']<state.get('version',0):
+            if (state.get('login')!=job['login'] or job['version']<state.get('version',0) or
+                state.get('accountType','demo')!=job['accountType'] or
+                state.get('server','Deriv-Demo')!=job['server']):
                 raise Rejected('IDENTITY_MISMATCH')
             if state.get('removed'):
                 if job['desiredState']!='disconnected': raise Rejected('WORKER_ERROR')
@@ -239,6 +267,11 @@ class Runtime:
             # a running terminal or rewriting the account's private login settings.
             self.runner(['systemctl','start','galaxy-labs-terminal@'+str(job['slot'])+'.service'])
             heartbeat=self.heartbeat(job)
+        if heartbeat is not None:
+            # The first evidence may arrive during disconnect. Never later treat
+            # that account as an unobserved failed login if its heartbeat is lost.
+            state['heartbeatSeen']=True
+            self.save(job['slot'],state)
         if job['desiredState']=='disconnected': return self.disconnect(job,state,heartbeat)
         if not state.get('started'):
             # Initialization was interrupted before startup; recreate private config, still disabled.
@@ -252,19 +285,23 @@ class Runtime:
                 return self.report(job,'error','INITIALIZATION_FAILED')
             return self.report(job,'provisioning' if starting else 'reconnecting',
                                'PROVISIONING' if starting else 'CONNECTION_LOST')
-        state['heartbeatSeen']=True
-        self.save(job['slot'],state)
         error=self.heartbeat_error(job,heartbeat)
         if error:
             self.command(job,False)
             status='reconnecting' if error=='CONNECTION_LOST' else 'error'
             return self.report(job,status,error,heartbeat)
-        enabled=job['desiredState']=='active'
+        deadline=expiration(job)
+        expired=deadline is not None and self.clock()>=deadline
+        enabled=job['desiredState']=='active' and not expired
         if enabled:
             # Persist before granting entry permission, so a crash cannot allow unsafe cleanup.
             state['entriesEverEnabled']=True
             self.save(job['slot'],state)
         self.command(job,enabled)
+        if expired and job['desiredState']=='active':
+            # Local expiry is entry protection, not proof of a backend pause.
+            # Wait for its authoritative desiredState/version reconciliation.
+            return self.report(job,'provisioning','PROVISIONING',heartbeat)
         if heartbeat.get('commandVersion')!=job['version'] or heartbeat.get('entryEnabled') is not enabled:
             return self.report(job,'provisioning','PROVISIONING',heartbeat)
         return self.report(job,'active' if enabled else 'paused','ACTIVE' if enabled else 'PAUSED',heartbeat)

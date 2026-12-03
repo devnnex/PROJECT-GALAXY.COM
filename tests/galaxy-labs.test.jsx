@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 vi.mock('../src/services/supabase', () => ({ supabase: {} }));
-import { LabsCapacity, LabsConnectionCard, LabsConnectForm, LabsAccountPanel } from '../src/components/GalaxyLabs';
+import { LabsCapacity, LabsConnectionCard, LabsConnectForm, LabsAccountPanel, LabsAdminPanel, LabsCountdown } from '../src/components/GalaxyLabs';
 
 const ready = { capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null };
 const form = (state, extra = {}) => renderToStaticMarkup(<LabsConnectForm state={state} loading={false} stale={false} busy={false} {...extra} />);
@@ -21,7 +21,7 @@ it('returns enrollment only after confirmed removal when a slot is available', (
   expect(draining).toContain('Desconexión en proceso');
   expect(draining).not.toContain('name="password"');
   const removed = panel({ ...ready, occupied: 1, available: 1, connection: null });
-  expect(removed).toContain('Conecta tu cuenta demo');
+  expect(removed).toContain('Conecta tu cuenta MT5');
   expect(removed).toContain('name="password"');
 });
 
@@ -48,7 +48,7 @@ it('keeps connection enrollment disabled until capacity and the worker are verif
   expect(form(ready, { stale: true })).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
 });
 
-it('shows fixed demo settings and explicit consent without accepting live server overrides', () => {
+it('shows an explicit demo or real selector with fixed strategy settings', () => {
   const html = form(ready);
   expect(html).toContain('Deriv-Demo'); expect(html).toContain('XAUUSD'); expect(html).toContain('M5');
   expect(html).toContain('type="password"'); expect(html).toMatch(/autocomplete="off"/i);
@@ -88,4 +88,58 @@ it('keeps the laboratory immediately after Black Galaxy Trade in both navigation
   expect(app).toMatch(/\['black-trade', 'Black Galaxy Trade', TrendingUp\],\s*\['galaxy-labs', 'Galaxy Labs', FlaskConical\]/);
   expect(app).toContain("'galaxy-labs': 'Galaxy Labs'");
   expect(app).toMatch(/memberNavigation[^\n]*'galaxy-labs'/);
+});
+
+const admin = { canAdmin: true, workerOnline: true, serverNow: '2026-12-03T12:00:00Z', adminConnections: [{ id: 'demo-one', username: 'Member One', email: 'member-one@example.com', login: '11111', accountType: 'demo', status: 'active', desiredState: 'active', lastHeartbeatAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-03T12:01:00Z' }, { id: 'real-two', username: 'Member Two', email: 'member-two@example.com', login: '22222', accountType: 'real', status: 'provisioning', desiredState: 'paused', expiresAt: '2026-12-03T11:59:00Z' }] };
+const adminView = (user, state, extra = {}) => renderToStaticMarkup(<LabsAdminPanel user={user} state={state} adminState={admin} now={Date.parse(admin.serverNow)} stale={false} busy={false} {...extra} />);
+
+it('hides connected member identities from everyone without server-verified owner access', () => {
+  expect(adminView({ email: 'member@example.com' }, { canAdmin: true })).toBe('');
+  expect(adminView({ email: 'activeelkin56ty@gmail.com' }, { canAdmin: true })).toBe('');
+  expect(adminView({ email: 'elkin56ty@gmail.com' }, { canAdmin: false })).toBe('');
+  expect(adminView({ email: 'elkin56ty@gmail.com' }, {})).toBe('');
+});
+
+it('shows distinct member identities, modes, statuses and account-specific admin controls', () => {
+  const html = adminView({ email: 'elkin56ty@gmail.com' }, { canAdmin: true });
+  expect(html).toContain('Member One'); expect(html).toContain('member-one@example.com');
+  expect(html).toContain('Member Two'); expect(html).toContain('member-two@example.com');
+  expect(html).toContain('DEMO'); expect(html).toContain('REAL'); expect(html).toContain('DerivSVG-Server');
+  expect(html).toContain('Desconectar 11111'); expect(html).toContain('Desconectar 22222');
+  expect(html).toContain('id="gl-expiry-demo-one"'); expect(html).toContain('id="gl-expiry-real-two"');
+  expect(html).toContain('00:01:00'); expect(html).toContain('00:00:00');
+  expect(html).toContain('pausa pendiente'); expect(html).not.toContain('Pausa confirmada');
+  expect(html).toContain('max="43200"'); expect(html).toContain('Quitar límite');
+});
+
+it('fails closed when the administrator list is stale or unverified', () => {
+  for (const extra of [{ stale: true }, { adminState: null }, { adminState: { ...admin, canAdmin: false } }]) {
+    const html = adminView({ email: 'elkin56ty@gmail.com' }, { canAdmin: true }, extra);
+    expect(html).toContain('No pudimos verificar');
+    expect(html).not.toContain('member-one@example.com');
+    expect(html).not.toContain('gl-admin-duration');
+  }
+});
+
+it('renders an expired live account as pending and preserves protective management until acknowledgement', () => {
+  const html = renderToStaticMarkup(<LabsConnectionCard state={{ ...ready, connection: admin.adminConnections[1] }} now={Date.parse(admin.serverNow)} busy={false} stale={false} />);
+  expect(html).toContain('Tiempo terminado · pausa pendiente');
+  expect(html).toContain('Cuenta real MT5'); expect(html).toContain('DerivSVG-Server');
+  expect(html).toContain('00:00:00'); expect(html).toContain('stop');
+  expect(html).not.toContain('Bot operativo'); expect(html).not.toContain('Reanudar entradas');
+  expect(html).not.toContain('DEMO ACTIVA');
+});
+
+it('keeps demo selected by default without giving real-money consent on behalf of any user', () => {
+  const html = form(ready);
+  expect(html).toContain('name="accountType"');
+  expect(html).toContain('value="demo" selected=""');
+  expect(html).toContain('value="real"');
+  expect(html).not.toContain('checked=""');
+});
+
+it('formats long countdowns and unlimited connections without treating them as expired', () => {
+  const now = Date.parse(admin.serverNow);
+  expect(renderToStaticMarkup(<LabsCountdown connection={{ expiresAt: new Date(now + 90061000).toISOString() }} now={now} />)).toContain('1d 01:01:01');
+  expect(renderToStaticMarkup(<LabsCountdown connection={{ expiresAt: null }} now={now} />)).toContain('Sin límite de tiempo');
 });

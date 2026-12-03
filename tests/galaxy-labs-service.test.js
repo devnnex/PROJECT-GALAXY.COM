@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const backend = vi.hoisted(() => ({ invoke: vi.fn(), getSession: vi.fn() }));
 vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: backend.invoke }, auth: { getSession: backend.getSession } } }));
-const { galaxyLabs, labsConnectionState } = await import('../src/services/galaxy-labs');
-const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null });
+const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
+const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 
@@ -13,13 +13,13 @@ it('requires an authenticated session before sending credentials', async () => {
   expect(backend.invoke).not.toHaveBeenCalled();
 });
 
-it('sends only demo account enrollment fields and does not return submitted credentials', async () => {
+it('sends only explicit account enrollment fields and does not return submitted credentials', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'session-fixture' } } });
   backend.invoke.mockResolvedValue({ data: ready() });
-  expect(await galaxyLabs.connect({ login: ' 12345 ', password: 'private-fixture', consent: true, server: 'live', extra: 'ignored' })).toEqual(ready());
+  expect(await galaxyLabs.connect({ login: ' 12345 ', password: 'private-fixture', consent: true, server: 'live', extra: 'ignored' })).toMatchObject({ capacity: 2, occupied: 0, available: 2, canAdmin: false });
   const [name, options] = backend.invoke.mock.calls[0];
   expect(name).toBe('galaxy-labs');
-  expect(options.body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true });
+  expect(options.body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'demo', realConsent: false });
   expect(options.headers.Authorization).toBe('Bearer session-fixture');
 });
 
@@ -64,4 +64,64 @@ it('maps the backend contract errors without rendering arbitrary returned messag
 it('rejects a login exceeding the backend account limit without transmitting its password', async () => {
   await expect(galaxyLabs.connect({ login: '1234567890123456789', password: 'private-fixture', consent: true })).rejects.toThrow('Revisa');
   expect(backend.invoke).not.toHaveBeenCalled();
+});
+
+it('requires both the exact owner identity and server permission to display administration', () => {
+  expect(canManageLabs({ email: 'elkin56ty@gmail.com' }, { canAdmin: true })).toBe(true);
+  expect(canManageLabs({ email: 'elkin56ty@gmail.com' }, { canAdmin: false })).toBe(false);
+  expect(canManageLabs({ email: 'elkin56ty@gmail.com' }, {})).toBe(false);
+  expect(canManageLabs({ email: 'activeelkin56ty@gmail.com' }, { canAdmin: true })).toBe(false);
+  expect(canManageLabs({ email: 'other@example.com' }, { canAdmin: true })).toBe(false);
+});
+
+it('requires a separate explicit real consent before transmitting live credentials', async () => {
+  for (const realConsent of [undefined, false, 'true']) {
+    await expect(galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent })).rejects.toThrow('dinero real');
+  }
+  await expect(galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: false, accountType: 'real', realConsent: true })).rejects.toThrow('Autoriza');
+  await expect(galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true, accountType: 'live', realConsent: true })).rejects.toThrow('Selecciona');
+  expect(backend.invoke).not.toHaveBeenCalled();
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
+  backend.invoke.mockResolvedValue({ data: ready() });
+  await galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true, server: 'untrusted', symbol: 'EURUSD' });
+  expect(backend.invoke.mock.calls[0][1].body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true });
+});
+
+it('fails closed on denied or malformed administrator responses and strips secrets', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
+  for (const data of [{ canAdmin: false, adminConnections: [] }, { canAdmin: true }, { canAdmin: true, adminConnections: [], serverNow: 'invalid' }]) {
+    backend.invoke.mockResolvedValue({ data });
+    await expect(galaxyLabs.adminStatus()).rejects.toThrow('No pudimos');
+  }
+  backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), adminConnections: [{ id: 'specific-id', email: 'member@example.com', password: 'private-fixture', credentials: { secret: 'private-fixture' } }] } });
+  const response = await galaxyLabs.adminStatus();
+  expect(response.adminConnections).toEqual([{ id: 'specific-id', email: 'member@example.com' }]);
+  expect(JSON.stringify(response)).not.toContain('private-fixture');
+});
+
+it('addresses each administrator action by connection ID and validates expiry duration', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
+  backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), adminConnections: [] } });
+  await galaxyLabs.adminDisconnect('second-account');
+  await galaxyLabs.adminSetExpiry('first-account', 3600);
+  await galaxyLabs.adminSetExpiry('second-account', null);
+  expect(backend.invoke.mock.calls.map((call) => call[1].body)).toEqual([
+    { action: 'admin-disconnect', connectionId: 'second-account' },
+    { action: 'admin-set-expiry', connectionId: 'first-account', durationSeconds: 3600 },
+    { action: 'admin-set-expiry', connectionId: 'second-account', durationSeconds: null },
+  ]);
+  for (const duration of [0, -1, 1.5, 2592001, '60']) await expect(galaxyLabs.adminSetExpiry('first-account', duration)).rejects.toThrow('duración');
+  expect(backend.invoke).toHaveBeenCalledTimes(3);
+});
+
+it('counts down using the supplied server clock and waits for fresh pause acknowledgement at zero', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const connection = { status: 'active', desiredState: 'active', expiresAt: '2026-12-03T12:00:03Z', lastHeartbeatAt: new Date(now).toISOString() };
+  expect(labsRemainingSeconds(connection, now)).toBe(3);
+  expect(labsRemainingSeconds(connection, now + 3001)).toBe(0);
+  expect(labsRemainingSeconds({ expiresAt: null }, now)).toBeNull();
+  expect(labsConnectionState({ ...ready(), connection }, now + 3001).key).toBe('expiry-pending');
+  expect(labsConnectionState({ ...ready(), connection: { ...connection, desiredState: 'paused', status: 'provisioning' } }, now + 3001).key).toBe('expiry-pending');
+  expect(labsConnectionState({ ...ready(), connection: { ...connection, desiredState: 'paused', status: 'paused' } }, now + 3001).key).toBe('paused');
+  expect(labsConnectionState({ ...ready(), connection: { ...connection, desiredState: 'paused', status: 'paused', lastHeartbeatAt: new Date(now - 60000).toISOString() } }, now + 3001).key).toBe('expiry-pending');
 });

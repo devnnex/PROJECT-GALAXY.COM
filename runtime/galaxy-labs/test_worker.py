@@ -22,8 +22,9 @@ class WorkerTests(unittest.TestCase):
                                       owner_resolver=lambda slot: None)
         self.job = dict(id='11111111-1111-4111-8111-111111111111', slot=1, login='1234567',
                         encryptedPassword='ciphertext', desiredState='active', version=1,
+                        accountType='demo',server='Deriv-Demo',expiresAt=None,
                         leaseToken='22222222-2222-4222-8222-222222222222')
-        self.heartbeat = dict(login=1234567, server='Deriv-Demo', mode=0, symbol='XAUUSD', period=5,
+        self.heartbeat = dict(login='1234567', server='Deriv-Demo', mode=0, symbol='XAUUSD', period=5,
                               initialized=True, connected=True, terminalTradeAllowed=True,
                               mqlTradeAllowed=True, accountTradeAllowed=True,
                               accountExpertAllowed=True, entryEnabled=False,
@@ -39,13 +40,22 @@ class WorkerTests(unittest.TestCase):
         import os
         os.utime(file, (1000,1000))
 
-    def test_rejects_wrong_slots_real_accounts_and_injected_logins(self):
+    def test_rejects_wrong_slots_account_pairings_and_injected_logins(self):
         for changes in (dict(slot=3),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
                         dict(login='700002'),dict(login='1\nPassword=x'),dict(server='DerivSVG-Server'),
-                        dict(desiredState='real'),dict(version=-1)):
+                        dict(accountType='real'),dict(accountType='unknown'),dict(server=None),
+                        dict(accountType='real',server='DerivSVG-Server',login='700001'),
+                        dict(accountType='real',server='DerivSVG-Server',login='700002'),
+                        dict(expiresAt='not-a-date'),dict(expiresAt='1970-01-01T00:17:00'),
+                        dict(expiresAt=1020),dict(desiredState='real'),dict(version=-1)):
             with self.subTest(changes=changes), self.assertRaises(worker.Rejected):
                 worker.validate_job(dict(self.job, **changes))
         self.run.assert_not_called()
+        for key in ('accountType','server','expiresAt'):
+            incomplete=dict(self.job)
+            del incomplete[key]
+            with self.subTest(missing=key), self.assertRaises(worker.Rejected):
+                worker.validate_job(incomplete)
 
     def test_initial_start_is_disabled_and_success_needs_actual_heartbeat(self):
         first = self.runtime.process(self.job)
@@ -63,7 +73,9 @@ class WorkerTests(unittest.TestCase):
 
     def test_stale_or_wrong_identity_cannot_be_reported_as_active(self):
         self.runtime.process(self.job)
-        for updates, expected in [(dict(mode=2),'ACCOUNT_NOT_DEMO'),
+        for updates, expected in [(dict(mode=2),'ACCOUNT_TYPE_MISMATCH'),
+                                  (dict(mode=False),'ACCOUNT_TYPE_MISMATCH'),
+                                  (dict(login=1234567),'IDENTITY_MISMATCH'),
                                   (dict(login=7654321),'IDENTITY_MISMATCH'),
                                   (dict(period=1),'IDENTITY_MISMATCH'),
                                   (dict(connected=False),'CONNECTION_LOST'),
@@ -74,6 +86,62 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(report['messageCode'], expected)
         self.runtime.clock = lambda: 1030
         self.assertEqual(self.runtime.process(self.job)['status'],'reconnecting')
+
+    def test_real_startup_is_fixed_to_server_and_waits_for_real_heartbeat(self):
+        real=dict(self.job,accountType='real',server='DerivSVG-Server')
+        self.runtime.process(real)
+        terminal=self.root/'slots/slot-1/terminal'
+        self.assertIn('Server=DerivSVG-Server\n',(terminal/'startup.ini').read_text(encoding='utf-16'))
+        self.assertIn('LabsAccountMode=2\n',(terminal/'MQL5/Presets/galaxy-labs.set').read_text(encoding='utf-16'))
+        self.beat()
+        self.assertEqual(self.runtime.process(real)['messageCode'],'ACCOUNT_TYPE_MISMATCH')
+        self.beat(mode=2,server='DerivSVG-Server')
+        self.assertEqual(self.runtime.process(real)['status'],'provisioning')
+        self.beat(mode=2,server='DerivSVG-Server',entryEnabled=True)
+        self.assertEqual(self.runtime.process(real)['status'],'active')
+        with self.assertRaises(worker.Rejected): self.runtime.process(dict(real,accountType='demo',server='Deriv-Demo'))
+        self.beat(mode=2,server='DerivSVG-Server',entryEnabled=False,commandVersion=2)
+        removed=self.runtime.process(dict(real,desiredState='disconnected',version=2))
+        self.assertEqual(removed['heartbeat']['mode'],2)
+        self.assertEqual(removed['heartbeat']['server'],'DerivSVG-Server')
+        self.assertTrue(removed['credentialsRemoved'])
+
+    def test_timer_caps_entry_lease_and_expired_active_waits_for_backend_pause_version(self):
+        timed=dict(self.job,expiresAt='1970-01-01T00:16:45.500Z')
+        self.runtime.process(timed)
+        self.beat()
+        self.runtime.process(timed)
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'1,1,1005\n')
+        self.runtime.clock=lambda:1006
+        self.beat(entryEnabled=False,positions=1)
+        report=self.runtime.process(timed)
+        self.assertEqual(report['status'],'provisioning')
+        self.assertEqual(control.read_text(),'1,0,1066\n')
+        paused=dict(timed,desiredState='paused',version=2)
+        self.beat(entryEnabled=False,positions=1,commandVersion=2)
+        self.assertEqual(self.runtime.process(paused)['status'],'paused')
+        self.assertFalse(any(call.args[0][1]=='stop' for call in self.run.call_args_list))
+
+    def test_expired_timer_does_not_block_disconnect_command_ack_or_durable_retry(self):
+        timed=dict(self.job,expiresAt='1970-01-01T00:16:45Z')
+        self.runtime.process(timed)
+        self.beat(entryEnabled=True)
+        self.runtime.process(timed)
+        self.runtime.clock=lambda:1006
+        disconnected=dict(timed,desiredState='disconnected',version=3)
+        self.beat(entryEnabled=False,commandVersion=2)
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'DISCONNECTING')
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'3,0,1066\n')
+        self.beat(entryEnabled=False,commandVersion=3)
+        def fail_reset(args):
+            if args[0]=='/usr/local/libexec/galaxy-labs-reset': raise RuntimeError('fixture failure')
+        self.run.side_effect=fail_reset
+        with self.assertRaises(RuntimeError): self.runtime.process(disconnected)
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        self.run.side_effect=None
+        self.assertTrue(self.runtime.process(disconnected)['credentialsRemoved'])
 
     def test_pause_does_not_stop_terminal_or_discard_open_positions(self):
         self.runtime.process(self.job)
@@ -188,6 +256,16 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn('credentialsRemoved',report)
         self.run.assert_called_once_with(['systemctl','start','galaxy-labs-terminal@1.service'])
 
+    def test_first_heartbeat_during_disconnect_fences_later_missing_evidence(self):
+        self.runtime.process(self.job)
+        disconnected=dict(self.job,desiredState='disconnected',version=2)
+        self.beat(entryEnabled=False,positions=1,commandVersion=2)
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'OPEN_POSITIONS')
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        report=self.runtime.process(disconnected)
+        self.assertEqual(report['status'],'reconnecting')
+        self.assertNotIn('credentialsRemoved',report)
+
     def test_disconnected_slot_can_be_reassigned_without_reusing_old_identity(self):
         self.runtime.process(self.job)
         self.runtime.process(dict(self.job,desiredState='disconnected',version=2))
@@ -257,9 +335,13 @@ class WorkerTests(unittest.TestCase):
             decrypt('not-base64-fixture-secret')
         self.assertEqual(str(error.exception),'AUTH_FAILED')
 
-    def test_wrapper_enforces_demo_and_preserves_stop_management_when_paused(self):
+    def test_wrapper_enforces_selected_mode_and_preserves_stop_management_when_paused(self):
         source = Path(__file__).with_name('GalaxyLabs.mq5').read_text(encoding='utf-8')
         self.assertIn('ACCOUNT_TRADE_MODE_DEMO',source)
+        self.assertIn('ACCOUNT_TRADE_MODE_REAL',source)
+        self.assertIn('input int LabsAccountMode=0;',source)
+        self.assertIn('"DerivSVG-Server"',source)
+        self.assertIn('TimeGMT()<labsValidUntil',source)
         self.assertIn('GestionarStops();',source)
         self.assertIn('EventSetTimer(1)',source)
         self.assertIn('ultimaBarra=0',source)

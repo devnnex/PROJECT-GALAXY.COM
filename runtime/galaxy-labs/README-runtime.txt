@@ -1,6 +1,6 @@
 GALAXY LABS RUNTIME
 
-These files apply only to the two community demo slots. They never administer
+These files apply only to the two shared community demo/real slots. They never administer
 the owner's existing demo/real directories, credentials or systemd units.
 
 Private build dependency
@@ -9,10 +9,13 @@ XAUUSD_Ruptura_Rangos_M1_M5.mq5. Keep that dependency and generated EX5 files
 outside the public repository. Compile with MetaEditor using the standard
 MQL5 Include directory. The original strategy file is not modified.
 
-The wrapper checks expected login, demo mode, Deriv-Demo, XAUUSD and M5
+The wrapper checks expected login, account mode, fixed server, XAUUSD and M5
 before initializing/calling the strategy. It reports a private heartbeat
 every second. Entries are disabled initially, on missing/malformed control,
-after a 60-second command lease expires, and when permissions/identity fail.
+after a 60-second command lease or administrator deadline expires, and when permissions/identity fail.
+LabsAccountMode accepts only 0 (demo, Deriv-Demo) or 2 (real, DerivSVG-Server).
+There is no custom server/URL input. Both protected owner logins are rejected
+for either account type before any slot/config/service action.
 Paused entries still call the original stop-management function. Resuming
 skips an old signal by resetting the original first-bar marker.
 
@@ -22,7 +25,7 @@ Fixed filesystem and services
   galaxy-labs-terminal@1.service and @2.service
   /var/lib/galaxy-labs/slot-1.json and slot-2.json: root-only persistent state
   terminal/startup.ini: service-owned 600, UTF-16 private credential config
-  terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login
+  terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode
   terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil
   terminal/MQL5/Files/galaxy-labs-heartbeat.json: private live EA evidence
 
@@ -51,6 +54,9 @@ Protocol
 POST {action:worker-poll} obtains at most two occupied slots with UUID id,
 slot1/2, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
 desiredState active/paused/disconnected, positive version and leaseToken.
+Every job explicitly includes accountType demo|real, exact matching server
+Deriv-Demo|DerivSVG-Server and expiresAt (ISO UTC timestamp or null).
+The two slots are shared across both account types; real does not add slots.
 All reports contain action worker-report, matching id/version/leaseToken,
 sanitized status/messageCode and live heartbeat when available.
 The backend must reject stale command versions and expired worker leases.
@@ -61,10 +67,21 @@ credentials or restarting a running terminal. Without fresh heartbeat proof,
 its entry command remains disabled while existing stops can be managed.
 
 An active/paused status requires fresh heartbeat (<15seconds), exact identity,
-demo mode, M5, initialized EA, current connection, all trading permissions,
+matching integer mode (0 demo/2 real), M5, initialized EA, current connection, all trading permissions,
 matching commandVersion and entryEnabled appropriate to desiredState.
 Initial start runs with entries disabled until the first valid heartbeat.
 Process state or saved configuration alone is never reported as active.
+Login heartbeat evidence is a numeric string; server and mode come from the
+actual MT5 account. Saved account type/server cannot change for an occupied slot.
+
+For enabled entries validUntil is min(now+60seconds, expiresAt). The wrapper
+checks UTC locally on every tick, so it blocks new entries at the deadline
+even if polling or the network fails. Existing stop management continues.
+An expired active job receives a disabled command and remains provisioning
+until the backend reconciles authoritative paused state and a new version.
+Disabled control commands use a fresh lease even after deadline expiry so
+pause/disconnect can acknowledge their current version without enabling entries.
+Only the backend administrator can set/extend/remove a deadline.
 
 Disconnect pauses entries and keeps managing stops while positions or pending
 orders exist. It does not silently close positions or release the slot early.

@@ -1,22 +1,27 @@
 import { supabase } from './supabase';
 
 const safeErrors = {
+  REAL_CONSENT_REQUIRED: 'Confirma expresamente que autorizas operaciones con dinero real.',
+  INVALID_ACCOUNT_TYPE: 'Selecciona una cuenta demo o real.',
+  ACCOUNT_EXPIRED: 'El tiempo de esta cuenta terminó. Solicita al administrador una nueva duración.',
+  ADMIN_REQUIRED: 'No tienes permiso para administrar el laboratorio.',
+  INVALID_DURATION: 'Indica una duración válida de hasta 30 días.',
   CAPACITY_FULL: 'Los dos cupos del laboratorio están ocupados. Vuelve cuando se libere uno.',
   WORKER_OFFLINE: 'El laboratorio está temporalmente sin conexión. Intenta de nuevo cuando esté disponible.',
-  DEMO_ONLY: 'Galaxy Labs acepta únicamente cuentas demo de Deriv-Demo.',
-  INVALID_CREDENTIALS: 'No se pudo verificar la cuenta demo. Revisa el número de cuenta y la contraseña de trading de MT5.',
-  ACCOUNT_IN_USE: 'Esta cuenta MT5 ya está vinculada. Usa una cuenta demo diferente.',
-  CONSENT_REQUIRED: 'Autoriza las operaciones en tu cuenta demo para continuar.',
+  DEMO_ONLY: 'El tipo de cuenta no coincide con el servidor seleccionado.',
+  INVALID_CREDENTIALS: 'No se pudo verificar la cuenta. Revisa el número de cuenta y la contraseña de trading de MT5.',
+  ACCOUNT_IN_USE: 'Esta cuenta MT5 ya está vinculada. Usa una cuenta diferente.',
+  CONSENT_REQUIRED: 'Autoriza las operaciones en tu cuenta para continuar.',
   ALREADY_CONNECTED: 'Ya tienes una cuenta vinculada al laboratorio.',
   NOT_FOUND: 'No encontramos esa conexión. Actualiza el estado del laboratorio.',
   UNAUTHORIZED: 'Inicia sesión en Galaxy para continuar.',
   FORBIDDEN: 'Tu cuenta Galaxy no tiene acceso al laboratorio.',
-  INVALID_REQUEST: 'Revisa los datos de tu cuenta demo antes de continuar.',
+  INVALID_REQUEST: 'Revisa los datos de tu cuenta antes de continuar.',
   AUTH_REQUIRED: 'Inicia sesión en Galaxy para continuar.',
   ACCESS_DENIED: 'Tu cuenta Galaxy no tiene acceso al laboratorio.',
-  INVALID_LOGIN: 'Revisa el número de cuenta demo de MT5.',
-  INVALID_PASSWORD: 'Revisa la contraseña de trading de tu cuenta demo de MT5.',
-  ACCOUNT_ALREADY_CONNECTED: 'Esta cuenta MT5 ya está vinculada. Usa una cuenta demo diferente.',
+  INVALID_LOGIN: 'Revisa el número de cuenta de MT5.',
+  INVALID_PASSWORD: 'Revisa la contraseña de trading de tu cuenta de MT5.',
+  ACCOUNT_ALREADY_CONNECTED: 'Esta cuenta MT5 ya está vinculada. Usa una cuenta diferente.',
   CONNECTION_EXISTS: 'Ya tienes una cuenta vinculada al laboratorio.',
   CONNECTION_NOT_FOUND: 'No encontramos esa conexión. Actualiza el estado del laboratorio.',
   INVALID_STATE: 'El estado de tu conexión ha cambiado. Actualízalo antes de continuar.',
@@ -44,10 +49,15 @@ async function request(action, payload = {}) {
       throw new Error(publicError(detail));
     }
     if (data?.error) throw new Error(publicError(data));
+    if (action.startsWith('admin-')) {
+      if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
+      return { canAdmin: true, serverNow: data.serverNow, receivedAt: Date.now(), workerOnline: data.workerOnline === true, adminConnections: data.adminConnections.map(publicConnection) };
+    }
     if (data?.capacity !== 2 || !Number.isInteger(data.occupied) || !Number.isInteger(data.available)
       || data.occupied < 0 || data.available < 0 || data.occupied + data.available !== 2
-      || typeof data.workerOnline !== 'boolean') throw new Error(fallback);
-    return data;
+      || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
+    return { capacity: 2, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
+      canAdmin: data.canAdmin === true, serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
     if (Object.values(safeErrors).includes(error?.message)) throw error;
     throw new Error(fallback);
@@ -56,25 +66,49 @@ async function request(action, payload = {}) {
   }
 }
 
+// Keep credentials and unexpected backend fields out of every view model.
+function publicConnection(connection) {
+  return Object.fromEntries(['id', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+}
+
+export const LABS_ADMIN_EMAIL = 'elkin56ty@gmail.com';
+export const LABS_MAX_DURATION_SECONDS = 30 * 24 * 60 * 60;
+export function canManageLabs(user, state) {
+  return String(user?.email || '').trim().toLowerCase() === LABS_ADMIN_EMAIL && state?.canAdmin === true;
+}
+
+export function labsRemainingSeconds(connection, now = Date.now()) {
+  const expiry = Date.parse(connection?.expiresAt);
+  return Number.isFinite(expiry) ? Math.max(0, Math.ceil((expiry - now) / 1000)) : null;
+}
+
 export const galaxyLabs = {
   status: () => request('status'),
-  connect({ login, password, consent }) {
+  connect({ login, password, consent, accountType = 'demo', realConsent = false }) {
     const account = String(login || '').trim();
     if (!/^[1-9][0-9]{0,17}$/.test(account) || typeof password !== 'string' || !password || password.length > 256 || /[\u0000-\u001f\u007f]/.test(password)) {
       return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
     }
     if (consent !== true) return Promise.reject(new Error(safeErrors.CONSENT_REQUIRED));
-    return request('connect', { login: account, password, consent: true });
+    if (!['demo', 'real'].includes(accountType)) return Promise.reject(new Error(safeErrors.INVALID_ACCOUNT_TYPE));
+    if (accountType === 'real' && realConsent !== true) return Promise.reject(new Error(safeErrors.REAL_CONSENT_REQUIRED));
+    return request('connect', { login: account, password, consent: true, accountType, realConsent: accountType === 'real' && realConsent === true });
   },
   pause: (connectionId) => request('pause', { connectionId }),
   resume: (connectionId) => request('resume', { connectionId }),
   disconnect: (connectionId) => request('disconnect', { connectionId }),
+  adminStatus: () => request('admin-status'),
+  adminDisconnect: (connectionId) => request('admin-disconnect', { connectionId }),
+  adminSetExpiry(connectionId, durationSeconds) {
+    if (durationSeconds !== null && (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > LABS_MAX_DURATION_SECONDS)) return Promise.reject(new Error(safeErrors.INVALID_DURATION));
+    return request('admin-set-expiry', { connectionId, durationSeconds });
+  },
 };
 
 const states = {
   pending: { label: 'Solicitud recibida', detail: 'Tu cupo está reservado. Estamos esperando a que el laboratorio prepare la cuenta.', tone: 'pending' },
-  provisioning: { label: 'Preparando tu laboratorio', detail: 'Estamos comprobando la cuenta demo, la conexión y la estrategia. Aún no está operativa.', tone: 'pending' },
-  active: { label: 'Bot operativo', detail: 'Tu cuenta demo está conectada y la estrategia está activa. Puedes cerrar tus aplicaciones.', tone: 'active' },
+  provisioning: { label: 'Preparando tu laboratorio', detail: 'Estamos comprobando la cuenta, la conexión y la estrategia. Aún no está operativa.', tone: 'pending' },
+  active: { label: 'Bot operativo', detail: 'Tu cuenta está conectada y la estrategia está activa. Puedes cerrar tus aplicaciones.', tone: 'active' },
   paused: { label: 'Nuevas entradas pausadas', detail: 'El bot no abre operaciones nuevas. La gestión del stop y del trailing continúa en las posiciones existentes.', tone: 'paused' },
   pausing: { label: 'Pausando nuevas entradas', detail: 'La solicitud está en proceso. Espera la confirmación antes de dar por pausadas las entradas.', tone: 'pending' },
   disconnecting: { label: 'Desconexión en proceso', detail: 'Estamos solicitando detener nuevas entradas. Espera la confirmación del servidor; la protección de las posiciones existentes se mantiene mientras finaliza la desconexión.', tone: 'pending' },
@@ -92,5 +126,8 @@ export function labsConnectionState(state, now = Date.now()) {
   const heartbeat = Date.parse(connection.lastHeartbeatAt);
   const fresh = Number.isFinite(heartbeat) && now - heartbeat <= 30_000 && heartbeat - now <= 30_000;
   if (['active', 'paused'].includes(key) && (!state.workerOnline || !fresh)) key = 'reconnecting';
+  if (connection.desiredState !== 'disconnected' && labsRemainingSeconds(connection, now) === 0 && key !== 'paused' && key !== 'error') {
+    return { key: 'expiry-pending', label: 'Tiempo terminado · pausa pendiente', detail: 'El tiempo asignado llegó a cero. Esperamos la confirmación del servidor de que las nuevas entradas están pausadas. La protección del stop y del trailing continúa.', tone: 'pending' };
+  }
   return { key, ...states[key] };
 }

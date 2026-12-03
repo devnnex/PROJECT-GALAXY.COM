@@ -1,12 +1,12 @@
 # Galaxy Labs
 
-Laboratorio de dos conexiones comunitarias **Deriv-Demo / XAUUSD / M5**, disponible debajo de Black Galaxy Trade para miembros registrados y activos. Cada miembro puede vincular una cuenta; los dos terminales del propietario son independientes y no consumen estos cupos.
+Laboratorio de dos conexiones comunitarias **demo o real / XAUUSD / M5**, disponible debajo de Black Galaxy Trade para miembros registrados y activos. Cada miembro puede vincular una cuenta; los dos terminales del propietario son independientes y no consumen estos cupos.
 
 ## Experiencia del miembro
 
-El formulario solicita login MT5, contraseña de trading y consentimiento para operaciones automáticas en demo. No admite servidor real ni parámetros de estrategia arbitrarios. La contraseña se elimina del formulario al enviar y nunca se guarda en Web Storage.
+El formulario solicita tipo de cuenta, login MT5, contraseña de trading y consentimiento para operaciones automáticas. La opción demo usa exclusivamente `Deriv-Demo`; real usa exclusivamente `DerivSVG-Server` y exige una confirmación adicional expresa sobre operaciones con dinero real. No admite direcciones de servidor ni parámetros de estrategia arbitrarios. La contraseña se elimina del formulario al enviar y nunca se guarda en Web Storage.
 
-Una solicitud reserva un cupo y muestra preparación, no éxito. **Bot operativo** exige una confirmación reciente de MT5: cuenta y servidor correctos, tipo demo, XAUUSD M5, EA inicializado y permisos de trading. La estrategia usa sus parámetros originales; no se promete rentabilidad ni operaciones inmediatas.
+Una solicitud reserva un cupo y muestra preparación, no éxito. **Bot operativo** exige una confirmación reciente de MT5: cuenta y servidor correctos, tipo real o demo coincidente con la solicitud, XAUUSD M5, EA inicializado y permisos de trading. La estrategia usa sus parámetros originales; no se promete rentabilidad ni operaciones inmediatas. Demo y real comparten los dos cupos; habilitar esta opción no activa el terminal real del propietario.
 
 - **Pausar entradas:** solicita detener entradas nuevas manteniendo la gestión del stop, break-even y trailing del EA. La interfaz espera la confirmación del servidor.
 - **Reanudar:** solicita volver a evaluar señales nuevas; no recupera una señal anterior a la pausa.
@@ -15,6 +15,16 @@ Una solicitud reserva un cupo y muestra preparación, no éxito. **Bot operativo
 Las posiciones manuales o de otros robots no pasan a ser gestionadas por este EA. Su existencia también impide finalizar la desconexión; el miembro debe cerrarlas o cancelarlas desde su bróker cuando corresponda. Una cuenta sin inicialización observada y sin permisos de entrada concedidos puede cancelar un intento fallido sin quedar bloqueada permanentemente.
 
 La página oculta un éxito antiguo si la confirmación expira. Desconexiones de red, cierres del mercado o errores del bróker no deben interpretarse como ejecución garantizada.
+
+## Administración y tiempo de uso
+
+Solo la identidad activa y registrada `elkin56ty@gmail.com` puede consultar el panel de cuentas conectadas. PostgreSQL comprueba el correo real de Supabase Auth y el estado del perfil; un rol ADMIN o un campo enviado por el navegador no concede este acceso. La lista muestra nombre, usuario, correo, login MT5, tipo demo/real, estado y tiempo restante. Nunca muestra contraseñas, ciphertext ni tokens.
+
+El propietario puede solicitar la desconexión de una cuenta específica, asignarle una duración desde ahora o quitarle el límite. El formulario permite entre un minuto y 30 días. El vencimiento se guarda en UTC en el servidor y el contador del navegador usa ese reloj como referencia.
+
+Al llegar a cero se bloquean las entradas nuevas; **no se cierran posiciones ni se abandona su gestión de stops**. El controlador conserva la fecha límite localmente, incluso si temporalmente pierde la conexión con Supabase. La interfaz muestra pausa pendiente hasta recibir confirmación reciente. Una cuenta vencida no puede reanudarse hasta que el administrador amplíe o quite el límite. Cambiar el tiempo de una cuenta ya pausada no la reanuda por sí solo.
+
+La asignación de tiempo es una orden asíncrona: el controlador debe recibirla. Si pierde comunicación antes de recibir una nueva orden, la interfaz no la presenta como confirmada. Al pausar o vencer, el cupo permanece ocupado; únicamente una retirada segura libera capacidad.
 
 ## Arquitectura y aislamiento
 
@@ -31,7 +41,7 @@ Los identificadores de cuentas protegidas se guardan en configuración privada y
 
 ## Despliegue
 
-- Migración: `supabase/migrations/20261203010000_galaxy_labs.sql`; también está incluida al final de `schema.sql`.
+- Migraciones: `supabase/migrations/20261203010000_galaxy_labs.sql` y `20261203020000_galaxy_labs_admin_real.sql`; ambas están incluidas al final de `schema.sql`.
 - Edge Function: `supabase/functions/galaxy-labs`.
 - Controlador y wrapper: `runtime/galaxy-labs`.
 - Activación: `node scripts/deploy-galaxy-labs.mjs`, con el perfil Supabase existente y SSH `nod-vps` disponibles.
@@ -56,6 +66,6 @@ No están incluidos un servicio externo de alertas, nuevas suscripciones ni un c
 
 ## Validación
 
-Las pruebas cubren capacidad, aislamiento de usuarios, autenticación, cifrado, permisos, estados antiguos, versiones/leases, pausa, retirada y recuperación. El navegador se probó en escritorio y móvil con respuestas controladas; el wrapper se compiló con MetaEditor y el enlace real VPS–Supabase se comprobó con la cola vacía.
+Las pruebas cubren capacidad compartida demo/real, aislamiento de usuarios, autenticación, cifrado, permisos administrativos, estados antiguos, versiones/leases, pausa, vencimiento, bloqueo de reanudación, retirada y recuperación. El navegador se probó en escritorio y móvil con respuestas controladas, incluidos los controles administrativos; el wrapper se compiló con MetaEditor y el enlace real VPS–Supabase se comprobó con la cola vacía. Una transacción revertida en Supabase comprobó identidad administrativa, rechazo de otra identidad, tipo real, asignación y vencimiento de tiempo y desconexión, sin exponer ninguna cuenta de prueba al controlador.
 
 La primera vinculación completa de una cuenta demo comunitaria requiere credenciales válidas de un miembro invitado. No se eludió el sistema de invitaciones ni se crearon operaciones de prueba en cuentas ajenas. La publicación de la sección no equivale a un forward test de rentabilidad.

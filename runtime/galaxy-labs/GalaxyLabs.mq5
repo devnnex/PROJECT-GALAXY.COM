@@ -8,6 +8,7 @@
 #undef OnDeinit
 
 input long LabsExpectedLogin=0;
+input int LabsAccountMode=0; // 0=demo, 2=real; server is fixed for each mode.
 bool labsInitialized=false;
 bool labsRequestedEnabled=false;
 bool labsWasEnabled=false;
@@ -16,10 +17,12 @@ datetime labsValidUntil=0;
 
 bool LabsIdentity()
 {
+   if(LabsAccountMode!=ACCOUNT_TRADE_MODE_DEMO && LabsAccountMode!=ACCOUNT_TRADE_MODE_REAL) return false;
+   string expectedServer=(LabsAccountMode==ACCOUNT_TRADE_MODE_DEMO ? "Deriv-Demo" : "DerivSVG-Server");
    return LabsExpectedLogin>0 &&
       AccountInfoInteger(ACCOUNT_LOGIN)==LabsExpectedLogin &&
-      AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
-      AccountInfoString(ACCOUNT_SERVER)=="Deriv-Demo" && _Symbol=="XAUUSD" && _Period==PERIOD_M5;
+      AccountInfoInteger(ACCOUNT_TRADE_MODE)==LabsAccountMode &&
+      AccountInfoString(ACCOUNT_SERVER)==expectedServer && _Symbol=="XAUUSD" && _Period==PERIOD_M5;
 }
 
 bool LabsPermissions()
@@ -101,7 +104,7 @@ void LabsInitialize()
 
 int OnInit()
 {
-   if(LabsExpectedLogin<=0 ||
+   if(LabsExpectedLogin<=0 || (LabsAccountMode!=ACCOUNT_TRADE_MODE_DEMO && LabsAccountMode!=ACCOUNT_TRADE_MODE_REAL) ||
       _Symbol!="XAUUSD" || _Period!=PERIOD_M5) return INIT_PARAMETERS_INCORRECT;
    if(!EventSetTimer(1)) return INIT_FAILED;
    LabsReadControl();
