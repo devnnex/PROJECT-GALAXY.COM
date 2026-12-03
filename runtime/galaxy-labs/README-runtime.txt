@@ -1,0 +1,86 @@
+GALAXY LABS RUNTIME
+
+These files apply only to the two community demo slots. They never administer
+the owner's existing demo/real directories, credentials or systemd units.
+
+Private build dependency
+GalaxyLabs.mq5 includes DevnexOriginal.mqh, an exact copy of the owner's
+XAUUSD_Ruptura_Rangos_M1_M5.mq5. Keep that dependency and generated EX5 files
+outside the public repository. Compile with MetaEditor using the standard
+MQL5 Include directory. The original strategy file is not modified.
+
+The wrapper checks expected login, demo mode, Deriv-Demo, XAUUSD and M5
+before initializing/calling the strategy. It reports a private heartbeat
+every second. Entries are disabled initially, on missing/malformed control,
+after a 60-second command lease expires, and when permissions/identity fail.
+Paused entries still call the original stop-management function. Resuming
+skips an old signal by resetting the original first-bar marker.
+
+Fixed filesystem and services
+  /srv/apps/galaxy-labs/slot-1 and slot-2
+  galaxy-lab-1 and galaxy-lab-2 service users
+  galaxy-labs-terminal@1.service and @2.service
+  /var/lib/galaxy-labs/slot-1.json and slot-2.json: root-only persistent state
+  terminal/startup.ini: service-owned 600, UTF-16 private credential config
+  terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login
+  terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil
+  terminal/MQL5/Files/galaxy-labs-heartbeat.json: private live EA evidence
+
+Provision directories and Wine services before starting the controller.
+Root state directory must be root-owned 700. The service users need private
+access to terminal, Presets and Files directories. They have no shell login.
+
+The fixed root helper /usr/local/libexec/galaxy-labs-reset SLOT must accept
+only 1/2. After the terminal service stops, remove all credential-bearing
+terminal data and Wine prefix for THAT SLOT and restore a clean template.
+Never read another slot or owner's MT5 data as a template. Preserve only
+root-owned program binaries, compiled wrapper and required public resources.
+Return success only after all prior account credentials/caches are gone.
+
+Worker setup (root-only EnvironmentFile, mode600)
+  GALAXY_LABS_ENDPOINT=https://PROJECT.supabase.co/functions/v1/galaxy-labs
+  GALAXY_LABS_WORKER_TOKEN=<worker-only random token>
+  GALAXY_LABS_PROTECTED_LOGINS=<private comma-separated operator account IDs>
+  GALAXY_LABS_PRIVATE_KEY=/etc/galaxy-labs/private.pem
+  SUPABASE_ANON_KEY=<public Supabase key, optional apikey header>
+Requires Python3 and cryptography. HTTP uses verified TLS, no inbound port.
+Requests authenticate using x-galaxy-labs-worker. Never print environment
+values, decrypted passwords, startup.ini, HTTP bodies or exception details.
+
+Protocol
+POST {action:worker-poll} obtains at most two occupied slots with UUID id,
+slot1/2, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
+desiredState active/paused/disconnected, positive version and leaseToken.
+All reports contain action worker-report, matching id/version/leaseToken,
+sanitized status/messageCode and live heartbeat when available.
+The backend must reject stale command versions and expired worker leases.
+
+Saved occupied slots are reconciled using idempotent systemctl start on each
+poll, so an inactive terminal recovers after a VPS reboot without rewriting
+credentials or restarting a running terminal. Without fresh heartbeat proof,
+its entry command remains disabled while existing stops can be managed.
+
+An active/paused status requires fresh heartbeat (<15seconds), exact identity,
+demo mode, M5, initialized EA, current connection, all trading permissions,
+matching commandVersion and entryEnabled appropriate to desiredState.
+Initial start runs with entries disabled until the first valid heartbeat.
+Process state or saved configuration alone is never reported as active.
+
+Disconnect pauses entries and keeps managing stops while positions or pending
+orders exist. It does not silently close positions or release the slot early.
+Once zero positions/orders are verified, stop/reset, mark credentialsRemoved
+and let the backend release the slot. Never-enabled failed logins can be
+cleaned without a heartbeat only if no heartbeat was ever observed and the
+controller never permitted entries. After observing any heartbeat or allowing
+entries, a lost heartbeat makes disconnect wait for verified reconnection
+rather than abandoning potentially open positions.
+Before intentionally stopping a verified-flat account, the root controller
+durably records teardownAuthorizedVersion. If stop/reset fails or the worker
+crashes, later polls retry the idempotent cleanup without requiring heartbeat
+from the intentionally stopped terminal. Such slots are never started again
+until teardown completes and a new connection is safely assigned.
+
+Testing
+  python3 runtime/galaxy-labs/test_worker.py
+Tests use temporary directories, synthetic credentials and mocked systemctl;
+they do not connect accounts, place trades or alter runtime services.

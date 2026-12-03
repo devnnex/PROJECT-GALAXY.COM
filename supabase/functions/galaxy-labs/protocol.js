@@ -1,0 +1,82 @@
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const workerStatuses=new Set(['provisioning','active','paused','error','reconnecting','disconnected']);
+const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING']);
+export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQUEST','INVALID_LOGIN','INVALID_PASSWORD','CONSENT_REQUIRED','CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','WORKER_OFFLINE','CONNECTION_NOT_FOUND','INVALID_STATE','RATE_LIMITED','SERVICE_UNAVAILABLE']);
+const fail=(code)=>{throw new Error(code);};
+
+export function validateMemberInput(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
+ const action=input.action;
+ if(action==='status')return {action};
+ if(action==='connect'){
+  const login=typeof input.login==='string'?input.login.trim():'';
+  if(!/^[1-9][0-9]{0,17}$/.test(login))fail('INVALID_LOGIN');
+  if(input.server!==undefined&&input.server!=='Deriv-Demo')fail('INVALID_REQUEST');
+  if(input.symbol!==undefined&&input.symbol!=='XAUUSD')fail('INVALID_REQUEST');
+  if(typeof input.password!=='string'||!input.password||new TextEncoder().encode(input.password).byteLength>256||/[\u0000-\u001f\u007f]/.test(input.password))fail('INVALID_PASSWORD');
+  if(input.consent!==true)fail('CONSENT_REQUIRED');
+  return {action,login,password:input.password};
+ }
+ if(['pause','resume','disconnect'].includes(action)&&uuid.test(input.connectionId||''))return {action,connectionId:input.connectionId};
+ fail('INVALID_REQUEST');
+}
+
+export function validateWorkerInput(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
+ if(input.action==='worker-poll')return {action:input.action};
+ if(input.action!=='worker-report'||!uuid.test(input.id||'')||!uuid.test(input.leaseToken||'')||
+  !Number.isSafeInteger(input.version)||input.version<1||!workerStatuses.has(input.status)||!messageCodes.has(input.messageCode))fail('INVALID_REQUEST');
+ let heartbeat=null;
+ if(input.heartbeat!==undefined&&input.heartbeat!==null){
+  const source=input.heartbeat;
+  if(!source||typeof source!=='object'||Array.isArray(source))fail('INVALID_REQUEST');
+  heartbeat={};
+  for(const key of ['login','server','symbol']){
+   if(!['string','number'].includes(typeof source[key])||String(source[key]).length>100)fail('INVALID_REQUEST');
+   heartbeat[key]=String(source[key]);
+  }
+  for(const key of ['mode','period','commandVersion','positions','orders']){
+   if(!Number.isSafeInteger(source[key])||source[key]<0||source[key]>Number.MAX_SAFE_INTEGER||
+    (['positions','orders'].includes(key)&&source[key]>10000))fail('INVALID_REQUEST');
+   heartbeat[key]=source[key];
+  }
+  for(const key of ['initialized','connected','terminalTradeAllowed','mqlTradeAllowed','accountTradeAllowed','accountExpertAllowed','entryEnabled']){
+   if(typeof source[key]!=='boolean')fail('INVALID_REQUEST');
+   heartbeat[key]=source[key];
+  }
+ }
+ if(['active','paused','disconnected'].includes(input.status)&&!heartbeat)fail('INVALID_REQUEST');
+ return {action:input.action,id:input.id,version:input.version,leaseToken:input.leaseToken,status:input.status,
+  messageCode:input.messageCode,heartbeat,credentialsRemoved:input.credentialsRemoved===true};
+}
+
+function base64Bytes(value){
+ if(typeof value!=='string'||value.length>5000||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))fail('SERVICE_UNAVAILABLE');
+ return Uint8Array.from(atob(value),character=>character.charCodeAt(0));
+}
+
+export async function encryptPassword(password,publicKey,cryptoApi=globalThis.crypto){
+ const key=await cryptoApi.subtle.importKey('spki',base64Bytes(publicKey),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+ const encrypted=await cryptoApi.subtle.encrypt({name:'RSA-OAEP'},key,new TextEncoder().encode(password));
+ return btoa(String.fromCharCode(...new Uint8Array(encrypted)));
+}
+
+export async function workerAuthorized(provided,expected,cryptoApi=globalThis.crypto){
+ if(typeof provided!=='string'||typeof expected!=='string'||provided.length>512||expected.length<32)return false;
+ const [a,b]=await Promise.all([provided,expected].map(token=>cryptoApi.subtle.digest('SHA-256',new TextEncoder().encode(token))));
+ const left=new Uint8Array(a),right=new Uint8Array(b);let difference=0;
+ for(let i=0;i<left.length;i++)difference|=left[i]^right[i];
+ return difference===0;
+}
+
+export async function readBoundedJson(request,maxBytes=8192){
+ if(Number(request.headers.get('content-length'))>maxBytes)fail('BODY_TOO_LARGE');
+ const reader=request.body?.getReader();if(!reader)fail('INVALID_REQUEST');
+ const chunks=[];let length=0;
+ try{
+  while(true){const part=await reader.read();if(part.done)break;length+=part.value.length;
+   if(length>maxBytes){await reader.cancel();fail('BODY_TOO_LARGE');}chunks.push(part.value);}
+ }finally{reader.releaseLock();}
+ const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ try{return JSON.parse(new TextDecoder().decode(bytes));}catch{fail('INVALID_REQUEST');}
+}

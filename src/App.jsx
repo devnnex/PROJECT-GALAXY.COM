@@ -6,7 +6,7 @@ import {
   Clock3, Compass, Copy, CreditCard, Eye, EyeOff, Flag, Heart, Home, KeyRound, Languages, LayoutGrid, LockKeyhole,
   ImagePlus, LogOut, Menu, MessageCircle, Mic2, MoreHorizontal, Orbit, Package, Plus, Radio,
   Search, Send, Settings, ShieldCheck, ShoppingBag, Sparkles, Star, TrendingUp, User,
-  Users, Video, Volume2, WalletCards, X, Zap, Trash2,
+  Users, Video, Volume2, WalletCards, X, Zap, Trash2, FlaskConical,
 } from 'lucide-react';
 import { CONFIG } from './config';
 import { api } from './services/api';
@@ -40,6 +40,7 @@ import lotajesImage from '../LOTAJES.jpeg';
 import vipMembershipImage from '../Membresia-VIP.jpeg';
 
 const GalaxyAssistant = lazy(() => import('./components/GalaxyAssistant'));
+const GalaxyLabs = lazy(() => import('./components/GalaxyLabs'));
 
 const SCANNER_OWNER_EMAIL = 'elkin56ty@gmail.com';
 const isScannerOwner = (user) => String(user?.email || '').trim().toLowerCase() === SCANNER_OWNER_EMAIL;
@@ -47,14 +48,14 @@ const isMeetingOwner = (user) => String(user?.email || '').trim().toLowerCase() 
 const catalogFor = () => products;
 
 const navigation = [
-  ['dashboard', 'Inicio', Home], ['black-trade', 'Black Galaxy Trade', TrendingUp], ['reports', 'Reportes', Flag], ['marketplace', 'Marketplace', ShoppingBag],
+  ['dashboard', 'Inicio', Home], ['black-trade', 'Black Galaxy Trade', TrendingUp], ['galaxy-labs', 'Galaxy Labs', FlaskConical], ['reports', 'Reportes', Flag], ['marketplace', 'Marketplace', ShoppingBag],
   ['store', 'Galaxy Store', ShoppingBag], ['meetings', 'Reuniones', Video], ['calendar', 'Calendario', CalendarDays], ['pnl', 'PNL / Profit', CircleDollarSign], ['messages', 'Mensajes', MessageCircle],
   ['wallet', 'Wallet', WalletCards], ['orders', 'Órdenes', Package], ['users', 'Usuarios', Users], ['profile', 'Perfil', User],
 ];
-const memberNavigation = navigation.filter(([id]) => ['black-trade', 'reports', 'marketplace', 'store', 'meetings', 'calendar', 'pnl', 'messages', 'wallet', 'orders', 'profile'].includes(id));
+const memberNavigation = navigation.filter(([id]) => ['black-trade', 'galaxy-labs', 'reports', 'marketplace', 'store', 'meetings', 'calendar', 'pnl', 'messages', 'wallet', 'orders', 'profile'].includes(id));
 
 const navigationEnglish = {
-  dashboard: 'Home', reports: 'Reports', marketplace: 'Marketplace', store: 'Galaxy Store', meetings: 'Meetings',
+  dashboard: 'Home', 'galaxy-labs': 'Galaxy Labs', reports: 'Reports', marketplace: 'Marketplace', store: 'Galaxy Store', meetings: 'Meetings',
   calendar: 'Calendar', pnl: 'PNL / Profit', messages: 'Messages', wallet: 'Wallet', orders: 'Orders', users: 'Users', profile: 'Profile',
 };
 const languageFor = (user) => user?.language === 'en' ? 'en' : 'es';
@@ -453,6 +454,7 @@ function AppShell({ user, onUserChange, onLogout }) {
   let content;
   if (page === 'dashboard') content = <Dashboard user={representedUser} navigate={navigate} openProduct={setSelectedProduct} />;
   else if (page === 'black-trade') content = <BlackGalaxyTrade toast={toast} user={user} />;
+  else if (page === 'galaxy-labs') content = <Suspense fallback={<p role="status">Preparando Galaxy Labs…</p>}><GalaxyLabs key={user.id} user={user} /></Suspense>;
   else if (page === 'reports') content = <ReportsPage user={representedUser} toast={toast} />;
   else if (page === 'marketplace') content = <Marketplace onOpen={setSelectedProduct} user={representedUser} />;
   else if (page === 'store') content = <GalaxyStore isAdmin={isAdmin} toast={toast} />;

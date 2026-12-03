@@ -30,3 +30,7 @@ verify_jwt = false
 # Validates the JWT and active Galaxy profile inside the handler.
 [functions.galaxy-assistant]
 verify_jwt = false
+
+# Member JWTs and the scoped outbound VPS worker token are validated in the handler.
+[functions.galaxy-labs]
+verify_jwt = false

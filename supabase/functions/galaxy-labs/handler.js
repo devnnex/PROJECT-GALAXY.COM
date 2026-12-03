@@ -1,0 +1,47 @@
+import { MEMBER_ERRORS,encryptPassword,readBoundedJson,validateMemberInput,validateWorkerInput,workerAuthorized } from './protocol.js';
+
+const defaultOrigins=['https://devnnex.github.io','http://localhost:5173','http://127.0.0.1:5173'];
+export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,workerToken,crypto:cryptoApi=globalThis.crypto,allowedOrigins=defaultOrigins}){
+ return async function handle(request){
+  const origin=request.headers.get('origin')||'';
+  const headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',
+   'Access-Control-Allow-Origin':allowedOrigins.includes(origin)?origin:allowedOrigins[0],
+   'Access-Control-Allow-Headers':'authorization,x-client-info,apikey,content-type,x-galaxy-labs-worker',
+   'Access-Control-Allow-Methods':'POST,OPTIONS'};
+  const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
+  const error=(code,status)=>json({error:code,code},status);
+  if(origin&&!allowedOrigins.includes(origin))return error('ACCESS_DENIED',403);
+  if(request.method==='OPTIONS')return new Response('ok',{headers});
+  if(request.method!=='POST')return error('INVALID_REQUEST',405);
+  let raw;
+  try{raw=await readBoundedJson(request);}catch(failure){return error(failure.message==='BODY_TOO_LARGE'?'INVALID_REQUEST': 'INVALID_REQUEST',failure.message==='BODY_TOO_LARGE'?413:400);}
+  try{
+   if(typeof raw?.action==='string'&&raw.action.startsWith('worker-')){
+    if(!await workerAuthorized(request.headers.get('x-galaxy-labs-worker')||'',workerToken?.()||'',cryptoApi))return error('AUTH_REQUIRED',401);
+    const input=validateWorkerInput(raw);
+    if(input.action==='worker-poll')return json(await adminRpc('claim_galaxy_lab_jobs',{}));
+    return json(await adminRpc('report_galaxy_lab',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,
+     p_status:input.status,p_message_code:input.messageCode,p_heartbeat:input.heartbeat,p_credentials_removed:input.credentialsRemoved}));
+   }
+   const authorization=request.headers.get('authorization')||'';
+   let profile;
+   try{profile=await authenticate(authorization);}catch{return error('AUTH_REQUIRED',401);}
+   if(!profile||profile.status!=='ACTIVE'||profile.isGuest===true||profile.is_guest===true)return error('ACCESS_DENIED',403);
+   const input=validateMemberInput(raw);
+   if(input.action==='status')return json(await userRpc(authorization,'get_galaxy_labs',{}));
+   if(input.action==='connect'){
+    const encrypted=await encryptPassword(input.password,publicKey?.()||'',cryptoApi);
+    await adminRpc('reserve_galaxy_lab',{p_user:profile.id,p_login:input.login,p_encrypted_password:encrypted});
+    // A reservation is not a verified connection. The worker alone can mark it active.
+    return json(await userRpc(authorization,'get_galaxy_labs',{}),202);
+   }
+   return json(await userRpc(authorization,'request_galaxy_lab_action',{p_connection_id:input.connectionId,p_action:input.action}),202);
+  }catch(failure){
+   const code=MEMBER_ERRORS.has(failure?.message)?failure.message:'SERVICE_UNAVAILABLE';
+   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE'].includes(code)?409:
+    code==='RATE_LIMITED'?429:code==='ACCESS_DENIED'?403:code==='AUTH_REQUIRED'?401:code==='CONNECTION_NOT_FOUND'?404:
+    code==='WORKER_OFFLINE'||code==='SERVICE_UNAVAILABLE'?503:400;
+   return error(code,status);
+  }
+ };
+}

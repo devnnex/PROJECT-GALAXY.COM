@@ -1,5 +1,7 @@
 # Project Galaxy
 
+Galaxy Labs permite conectar hasta dos cuentas demo comunitarias al EA de XAUUSD M5 en entornos separados del VPS. Acceso, controles y operación: [guía de Galaxy Labs](docs/GALAXY-LABS.md).
+
 Galaxy IA incorpora asistencia de plataforma y trading con OpenRouter, respuestas en streaming y navegación contextual. Activación y límites: [guía de Galaxy IA](docs/GALAXY-IA.md).
 
 Black Galaxy Trade incorpora el scanner de XAUUSD de servidor, avisos de entrada/TP/SL y registro de efectividad. Configuración, activación y límites de precisión: [guía de Black Galaxy Trade](docs/BLACK-GALAXY-TRADE.md).

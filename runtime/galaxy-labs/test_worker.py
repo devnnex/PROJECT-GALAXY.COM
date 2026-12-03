@@ -1,0 +1,270 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+spec = importlib.util.spec_from_file_location('galaxy_labs_worker', Path(__file__).with_name('worker.py'))
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+worker.OWNER_LOGINS={'700001','700002'}
+
+
+class WorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.run = Mock()
+        self.clock = lambda: 1000
+        self.runtime = worker.Runtime(self.root/'slots', self.root/'state', runner=self.run,
+                                      decrypt=lambda value: 'fixture-secret', clock=self.clock,
+                                      owner_resolver=lambda slot: None)
+        self.job = dict(id='11111111-1111-4111-8111-111111111111', slot=1, login='1234567',
+                        encryptedPassword='ciphertext', desiredState='active', version=1,
+                        leaseToken='22222222-2222-4222-8222-222222222222')
+        self.heartbeat = dict(login=1234567, server='Deriv-Demo', mode=0, symbol='XAUUSD', period=5,
+                              initialized=True, connected=True, terminalTradeAllowed=True,
+                              mqlTradeAllowed=True, accountTradeAllowed=True,
+                              accountExpertAllowed=True, entryEnabled=False,
+                              commandVersion=1, positions=0, orders=0)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def beat(self, **updates):
+        file = self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json'
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(dict(self.heartbeat, **updates)), encoding='utf-8')
+        import os
+        os.utime(file, (1000,1000))
+
+    def test_rejects_wrong_slots_real_accounts_and_injected_logins(self):
+        for changes in (dict(slot=3),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
+                        dict(login='700002'),dict(login='1\nPassword=x'),dict(server='DerivSVG-Server'),
+                        dict(desiredState='real'),dict(version=-1)):
+            with self.subTest(changes=changes), self.assertRaises(worker.Rejected):
+                worker.validate_job(dict(self.job, **changes))
+        self.run.assert_not_called()
+
+    def test_initial_start_is_disabled_and_success_needs_actual_heartbeat(self):
+        first = self.runtime.process(self.job)
+        self.assertEqual(first['status'], 'provisioning')
+        control = self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(), '1,0,1060\n')
+        self.beat()
+        second = self.runtime.process(self.job)
+        self.assertEqual(second['status'], 'provisioning')
+        self.assertEqual(control.read_text(), '1,1,1060\n')
+        self.beat(entryEnabled=True)
+        self.assertEqual(self.runtime.process(self.job)['status'], 'active')
+        self.assertTrue(all(call.args[0]==['systemctl','start','galaxy-labs-terminal@1.service']
+                            for call in self.run.call_args_list))
+
+    def test_stale_or_wrong_identity_cannot_be_reported_as_active(self):
+        self.runtime.process(self.job)
+        for updates, expected in [(dict(mode=2),'ACCOUNT_NOT_DEMO'),
+                                  (dict(login=7654321),'IDENTITY_MISMATCH'),
+                                  (dict(period=1),'IDENTITY_MISMATCH'),
+                                  (dict(connected=False),'CONNECTION_LOST'),
+                                  (dict(mqlTradeAllowed=False),'TRADING_NOT_ALLOWED')]:
+            self.beat(**updates)
+            report = self.runtime.process(self.job)
+            self.assertNotEqual(report['status'],'active')
+            self.assertEqual(report['messageCode'], expected)
+        self.runtime.clock = lambda: 1030
+        self.assertEqual(self.runtime.process(self.job)['status'],'reconnecting')
+
+    def test_pause_does_not_stop_terminal_or_discard_open_positions(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True,positions=1)
+        self.runtime.process(self.job)
+        paused = dict(self.job, desiredState='paused', version=2)
+        self.beat(entryEnabled=False,positions=1,commandVersion=2)
+        self.assertEqual(self.runtime.process(paused)['status'],'paused')
+        self.assertFalse(any(call.args[0][1]=='stop' for call in self.run.call_args_list))
+
+    def test_disconnect_waits_for_positions_before_removing_credentials(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True,positions=1)
+        self.runtime.process(self.job)
+        disconnected = dict(self.job, desiredState='disconnected', version=2)
+        self.beat(entryEnabled=False,positions=1,commandVersion=2)
+        self.assertEqual(self.runtime.process(disconnected)['messageCode'],'OPEN_POSITIONS')
+        self.beat(entryEnabled=False,positions=0,orders=0,commandVersion=2)
+        result = self.runtime.process(disconnected)
+        self.assertEqual(result['status'],'disconnected')
+        self.assertTrue(result['credentialsRemoved'])
+        self.assertTrue(any('galaxy-labs-reset' in call.args[0][0] for call in self.run.call_args_list))
+
+    def test_reassignment_and_old_commands_are_fenced(self):
+        self.runtime.process(self.job)
+        for changed in (dict(self.job,id='33333333-3333-4333-8333-333333333333'),
+                        dict(self.job,version=0),dict(self.job,login='7654321')):
+            with self.assertRaises(worker.Rejected):
+                self.runtime.process(changed)
+
+    def test_credentials_are_private_and_never_in_command_arguments_or_error_repr(self):
+        self.runtime.process(self.job)
+        ini = self.root/'slots/slot-1/terminal/startup.ini'
+        self.assertEqual(ini.stat().st_mode & 0o777,0o600)
+        self.assertIn('fixture-secret',ini.read_text(encoding='utf-16'))
+        self.assertNotIn('fixture-secret',repr(self.run.call_args_list))
+        self.runtime.decrypt = Mock(side_effect=ValueError('fixture-secret'))
+        self.assertNotIn('fixture-secret',repr(worker.Rejected('AUTH_FAILED')))
+
+    def test_restart_reconciliation_reuses_root_state_and_does_not_restart_terminal(self):
+        self.runtime.process(self.job)
+        self.run.reset_mock()
+        replacement = worker.Runtime(self.root/'slots',self.root/'state',runner=self.run,
+                                     decrypt=lambda value:'fixture-secret',clock=self.clock,
+                                     owner_resolver=lambda slot:None)
+        self.beat(entryEnabled=True)
+        self.assertEqual(replacement.process(self.job)['status'],'active')
+        self.run.assert_called_once_with(['systemctl','start','galaxy-labs-terminal@1.service'])
+
+    def test_reboot_recovery_starts_existing_account_without_reinitializing_or_allowing_entries(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True)
+        self.runtime.process(self.job)
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        self.run.reset_mock()
+        decrypt=Mock(side_effect=AssertionError('Saved account must not be initialized again'))
+        replacement=worker.Runtime(self.root/'slots',self.root/'state',runner=self.run,
+                                   decrypt=decrypt,clock=lambda:1200,owner_resolver=lambda slot:None)
+        report=replacement.process(self.job)
+        self.assertEqual(report['status'],'reconnecting')
+        self.run.assert_called_once_with(['systemctl','start','galaxy-labs-terminal@1.service'])
+        decrypt.assert_not_called()
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'1,0,1260\n')
+        self.assertIn('fixture-secret',(self.root/'slots/slot-1/terminal/startup.ini').read_text(encoding='utf-16'))
+
+    def test_interrupted_reset_resumes_cleanup_without_requiring_stopped_terminal_heartbeat(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True)
+        self.runtime.process(self.job)
+        disconnected=dict(self.job,desiredState='disconnected',version=2)
+        self.beat(entryEnabled=False,commandVersion=2)
+        def fail_reset(args):
+            if args[0]=='/usr/local/libexec/galaxy-labs-reset': raise RuntimeError('fixture reset failed')
+        self.run.side_effect=fail_reset
+        with self.assertRaises(RuntimeError): self.runtime.process(disconnected)
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        self.assertEqual(state['teardownAuthorizedVersion'],2)
+        self.assertFalse(state['removed'])
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        runner=Mock()
+        replacement=worker.Runtime(self.root/'slots',self.root/'state',runner=runner,
+                                   decrypt=lambda value:'unused',clock=self.clock,owner_resolver=lambda slot:None)
+        report=replacement.process(disconnected)
+        self.assertEqual(report['status'],'disconnected')
+        self.assertTrue(report['credentialsRemoved'])
+        self.assertEqual([call.args[0] for call in runner.call_args_list],
+                         [['systemctl','stop','galaxy-labs-terminal@1.service'],
+                          ['/usr/local/libexec/galaxy-labs-reset','1']])
+
+    def test_failed_login_can_be_disconnected_without_ever_allowing_entries(self):
+        self.runtime.process(self.job)
+        disconnected=dict(self.job,desiredState='disconnected',version=2)
+        report=self.runtime.process(disconnected)
+        self.assertEqual(report['status'],'disconnected')
+        self.assertTrue(report['credentialsRemoved'])
+        self.assertEqual(report['heartbeat']['positions'],0)
+
+    def test_observed_exposure_cannot_be_abandoned_after_heartbeat_disappears(self):
+        self.runtime.process(self.job)
+        self.beat(positions=1,mqlTradeAllowed=False)
+        report=self.runtime.process(self.job)
+        self.assertEqual(report['messageCode'],'TRADING_NOT_ALLOWED')
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        self.assertTrue(state['heartbeatSeen'])
+        self.assertFalse(state['entriesEverEnabled'])
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        self.run.reset_mock()
+        report=self.runtime.process(dict(self.job,desiredState='disconnected',version=2))
+        self.assertEqual(report['status'],'reconnecting')
+        self.assertEqual(report['messageCode'],'CONNECTION_LOST')
+        self.assertNotIn('credentialsRemoved',report)
+        self.run.assert_called_once_with(['systemctl','start','galaxy-labs-terminal@1.service'])
+
+    def test_disconnected_slot_can_be_reassigned_without_reusing_old_identity(self):
+        self.runtime.process(self.job)
+        self.runtime.process(dict(self.job,desiredState='disconnected',version=2))
+        # Mock the successful reset helper's actual credential cleanup.
+        (self.root/'slots/slot-1/terminal/startup.ini').unlink()
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv').unlink()
+        replacement=dict(self.job,id='44444444-4444-4444-8444-444444444444',login='9876543')
+        self.assertEqual(self.runtime.process(replacement)['status'],'provisioning')
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        self.assertEqual(state['login'],'9876543')
+        self.assertFalse(state['entriesEverEnabled'])
+
+    def test_password_injection_is_rejected_before_start(self):
+        self.runtime.decrypt=lambda value:'secret\n[Experts]\nAllowLiveTrading=1'
+        with self.assertRaises(worker.Rejected): self.runtime.process(self.job)
+        self.run.assert_not_called()
+
+    def test_external_slot_symlink_is_rejected(self):
+        (self.root/'slots').mkdir()
+        outside=self.root/'outside'
+        outside.mkdir()
+        (self.root/'slots/slot-1').symlink_to(outside,target_is_directory=True)
+        with self.assertRaises(worker.Rejected): self.runtime.process(self.job)
+        self.run.assert_not_called()
+
+    def test_missing_root_state_cannot_abandon_existing_credentials(self):
+        self.runtime.process(self.job)
+        (self.root/'state/slot-1.json').unlink()
+        self.run.reset_mock()
+        with self.assertRaises(worker.Rejected):
+            self.runtime.process(dict(self.job,desiredState='disconnected',version=2))
+        self.run.assert_not_called()
+
+    def test_timeout_is_error_and_does_not_enable_entries(self):
+        self.runtime.process(self.job)
+        self.runtime.clock=lambda:1121
+        report=self.runtime.process(self.job)
+        self.assertEqual(report['status'],'error')
+        self.assertEqual(report['messageCode'],'INITIALIZATION_FAILED')
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'1,0,1181\n')
+
+    def test_disconnect_without_heartbeat_returns_complete_safe_report(self):
+        self.runtime.process(self.job)
+        report=self.runtime.process(dict(self.job,desiredState='disconnected',version=2))
+        heartbeat=report['heartbeat']
+        for key in worker.FLAGS+('entryEnabled',):
+            self.assertIs(heartbeat[key],False)
+        for key in ('login','server','mode','period','symbol','commandVersion','positions','orders'):
+            self.assertIn(key,heartbeat)
+        self.assertEqual(heartbeat['commandVersion'],2)
+
+    def test_rsa_wire_format_decrypts_unicode_and_does_not_leak_invalid_ciphertext(self):
+        import base64
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import padding,rsa
+        key=rsa.generate_private_key(public_exponent=65537,key_size=3072)
+        path=self.root/'private.pem'
+        path.write_bytes(key.private_bytes(serialization.Encoding.PEM,
+                         serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        plaintext='clave-demo-\u00f1'
+        ciphertext=key.public_key().encrypt(plaintext.encode(),padding.OAEP(
+                   mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+        decrypt=worker.private_decrypt(path)
+        self.assertEqual(decrypt(base64.b64encode(ciphertext).decode()),plaintext)
+        with self.assertRaises(worker.Rejected) as error:
+            decrypt('not-base64-fixture-secret')
+        self.assertEqual(str(error.exception),'AUTH_FAILED')
+
+    def test_wrapper_enforces_demo_and_preserves_stop_management_when_paused(self):
+        source = Path(__file__).with_name('GalaxyLabs.mq5').read_text(encoding='utf-8')
+        self.assertIn('ACCOUNT_TRADE_MODE_DEMO',source)
+        self.assertIn('GestionarStops();',source)
+        self.assertIn('EventSetTimer(1)',source)
+        self.assertIn('ultimaBarra=0',source)
+        self.assertIn('DevnexOriginal.mqh',source)
+
+
+if __name__=='__main__':
+    unittest.main()

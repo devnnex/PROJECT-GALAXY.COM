@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, Atom, Check, CircleCheck, Cpu, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
+import { galaxyLabs, labsConnectionState } from '../services/galaxy-labs';
+import { watchVisibleResource } from '../services/visible-refresh';
+import '../galaxy-labs.css';
+
+function LaboratoryArt() {
+  const id = useId().replace(/:/g, '');
+  return <div className="gl-laboratory" aria-hidden="true">
+    <div className="gl-art-orbit orbit-a" /><div className="gl-art-orbit orbit-b" />
+    <svg className="gl-neural-map" viewBox="0 0 460 350" fill="none">
+      <path d="M65 100L122 65L187 91L256 45L320 86L393 62M65 100L103 174L187 91L222 160L320 86L369 179L393 62M103 174L62 257L151 280L222 160L294 246L369 179L402 277M151 280L228 316L294 246L402 277" />
+      {[[65,100],[122,65],[187,91],[256,45],[320,86],[393,62],[103,174],[222,160],[369,179],[62,257],[151,280],[294,246],[402,277],[228,316]].map(([cx,cy], i) => <circle key={i} cx={cx} cy={cy} r={i % 3 === 0 ? 3 : 2} className={`gl-node node-${i % 3}`} />)}
+    </svg>
+    <div className="gl-flask gl-flask-side"><div className="gl-flask-cap" /><div className="gl-flask-neck" /><div className="gl-flask-body"><div className="gl-fluid fluid-cyan"><i /><i /><i /></div><span className="gl-flask-reflection" /><b>Au</b></div><span className="gl-flask-base" /></div>
+    <div className="gl-flask gl-flask-main"><div className="gl-flask-cap" /><div className="gl-flask-neck" /><div className="gl-flask-body"><div className="gl-fluid"><i /><i /><i /><i /></div><span className="gl-flask-reflection" /><div className="gl-flask-atom"><Atom strokeWidth={1.25} /></div><span className="gl-measure m1" /><span className="gl-measure m2" /><span className="gl-measure m3" /></div><span className="gl-flask-base" /></div>
+    <div className="gl-art-tag gl-art-tag-a"><Cpu size={14} /><span>INTELIGENCIA<br /><b>EN EXPERIMENTACIÓN</b></span></div>
+    <div className="gl-art-tag gl-art-tag-b"><span className="gl-particle-dot" />XAUUSD <span>·</span> M5</div>
+    <div className="gl-platform-shadow" />
+  </div>;
+}
+
+export function LabsCapacity({ state, loading = false, stale = false }) {
+  const known = !loading && !stale && state?.capacity === 2;
+  const occupied = known ? state.occupied : null;
+  return <section className="gl-capacity" aria-labelledby="gl-capacity-title">
+    <div className="gl-card-eyebrow"><FlaskConical size={15} /> LABORATORIO LIMITADO</div>
+    <div className="gl-capacity-heading"><h2 id="gl-capacity-title">Solo dos lugares.<br />Una nueva órbita.</h2><span>{known ? `${occupied} de 2` : '— de 2'}<small>cupos ocupados</small></span></div>
+    <div className="gl-slots" aria-label={known ? `${occupied} de 2 cupos ocupados` : 'Verificando disponibilidad'}>{[0, 1].map((index) => <div key={index} className={`gl-slot ${known ? index < occupied ? 'occupied' : 'available' : 'unknown'}`}><span className="gl-slot-number">0{index + 1}</span><FlaskConical size={24} /><span>{known ? index < occupied ? 'Cupo ocupado' : 'Cupo disponible' : 'Verificando cupo'}</span><i /></div>)}</div>
+    <p>Una cuenta demo por miembro. Los cupos se asignan al confirmar tu solicitud.</p>
+  </section>;
+}
+
+export function LabsConnectForm({ state, loading, stale, busy, onConnect = () => {} }) {
+  const [reveal, setReveal] = useState(false), [consent, setConsent] = useState(false);
+  const password = useRef(null), form = useRef(null);
+  const canConnect = !loading && !stale && !busy && state?.workerOnline === true && state.available > 0 && !state.connection;
+  useEffect(() => { const input = password.current; return () => { if (input) input.value = ''; }; }, []);
+  const submit = (event) => {
+    event.preventDefault();
+    if (!canConnect || !consent) return;
+    const login = String(form.current.elements.namedItem('login').value).trim();
+    const secret = password.current.value;
+    password.current.value = '';
+    setReveal(false);
+    onConnect({ login, password: secret, consent: true });
+  };
+  const unavailable = loading || !state ? 'Verificando disponibilidad…' : stale ? 'Actualiza el estado para continuar' : !state.workerOnline ? 'Laboratorio temporalmente sin conexión' : state.available === 0 ? 'Los dos cupos están ocupados' : null;
+  return <section className="gl-connect-card" aria-labelledby="gl-connect-title">
+    <div className="gl-section-icon"><PlugZap size={22} /></div>
+    <div className="gl-card-eyebrow">TU PRÓXIMO EXPERIMENTO</div>
+    <h2 id="gl-connect-title">Conecta tu cuenta demo</h2>
+    <p className="gl-card-intro">El laboratorio prepara tu conexión y comprueba el bot antes de mostrarlo como operativo.</p>
+    <div className="gl-fixed-settings"><span><b>Deriv-Demo</b><small>Servidor demo</small></span><span><b>XAUUSD</b><small>Oro</small></span><span><b>M5</b><small>Temporalidad</small></span></div>
+    <form onSubmit={submit} ref={form} autoComplete="off" className="gl-connection-form">
+      <label htmlFor="gl-account">Número de cuenta MT5<input id="gl-account" name="login" inputMode="numeric" pattern="[1-9][0-9]{0,17}" maxLength={18} autoComplete="off" placeholder="Tu login de la cuenta demo" required disabled={!canConnect} /></label>
+      <label htmlFor="gl-password">Contraseña de trading de MT5<span className="gl-password-input"><KeyRound size={16} /><input id="gl-password" name="password" ref={password} type={reveal ? 'text' : 'password'} autoComplete="off" maxLength={256} placeholder="Contraseña de tu cuenta demo" required disabled={!canConnect} /><button type="button" aria-label={reveal ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={reveal} onClick={() => setReveal(!reveal)} disabled={!canConnect}>{reveal ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><small>Usa la contraseña de trading de MT5, distinta de tu acceso a Deriv. La contraseña de inversor no permite operar.</small></label>
+      <label className="gl-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!canConnect} required /><span>Autorizo al bot a realizar operaciones automáticas en mi <strong>cuenta demo</strong> durante esta fase de laboratorio.</span></label>
+      {unavailable && <p className="gl-availability-note" role="status">{unavailable}</p>}
+      <button className="gl-primary-action" type="submit" disabled={!canConnect || !consent}>{busy ? <><LoaderCircle size={17} className="gl-spin" />Enviando solicitud…</> : <>Conectar al laboratorio<ArrowRight size={17} /></>}</button>
+    </form>
+    <div className="gl-private-note"><LockKeyhole size={14} /><span>Conexión cifrada. Tu contraseña no se guarda en este navegador.</span></div>
+  </section>;
+}
+
+export function LabsConnectionCard({ state, busy, stale, onAction = () => {} }) {
+  const connection = state.connection;
+  const presentation = stale ? { key: 'reconnecting', label: 'Actualizando tu conexión', detail: 'No pudimos verificar el estado actual. Conservamos tu conexión mientras recuperamos la información.', tone: 'pending' } : labsConnectionState(state);
+  const verified = !stale && state.workerOnline && ['active', 'paused'].includes(presentation.key);
+  const pending = ['pending', 'provisioning', 'disconnecting', 'pausing', 'reconnecting'].includes(presentation.key);
+  const problem = ({ AUTH_FAILED: 'El bróker no aceptó los datos de acceso. Revisa el login y la contraseña de trading.',
+    ACCOUNT_NOT_DEMO: 'La cuenta no es demo. En esta fase solo admitimos Deriv-Demo.',
+    IDENTITY_MISMATCH: 'La cuenta conectada no coincide con la solicitud. No se habilitará el bot.',
+    SYMBOL_UNAVAILABLE: 'XAUUSD no está disponible en esta cuenta demo.',
+    TRADING_NOT_ALLOWED: 'La cuenta no permite operaciones automáticas. Comprueba que usaste la contraseña de trading.',
+    INITIALIZATION_FAILED: 'No pudimos confirmar el inicio de la estrategia. El bot no se mostrará como operativo.',
+    OPEN_POSITIONS: 'Hay posiciones u órdenes pendientes. El bot conserva la gestión de protección y el cupo sigue reservado hasta que finalicen.',
+    REMOVAL_PENDING: 'Estamos comprobando que la cuenta haya quedado detenida antes de liberar su cupo.',
+  })[connection.messageCode];
+  return <section className={`gl-connection-card tone-${presentation.tone}`} aria-labelledby="gl-connection-title">
+    <div className="gl-connection-top"><span className="gl-section-icon">{presentation.key === 'active' ? <CircleCheck size={24} /> : pending ? <LoaderCircle size={24} className="gl-spin" /> : <FlaskConical size={24} />}</span><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.key === 'active' ? 'DEMO ACTIVA' : presentation.key === 'paused' ? 'ENTRADAS PAUSADAS' : 'EN LABORATORIO'}</span></div>
+    <div className="gl-card-eyebrow">TU CONEXIÓN PERSONAL</div>
+    <h2 id="gl-connection-title" role="status" aria-live="polite">{presentation.label}</h2>
+    <p className="gl-card-intro">{presentation.detail}</p>
+    <div className="gl-account-summary"><span><small>Cuenta demo MT5</small><strong>{String(connection.login || '—')}</strong></span><ShieldCheck size={25} /></div>
+    <div className="gl-fixed-settings"><span><b>Deriv-Demo</b><small>Servidor</small></span><span><b>XAUUSD</b><small>Instrumento</small></span><span><b>M5</b><small>Temporalidad</small></span></div>
+    {problem && <p className="gl-availability-note" role="status">{problem}</p>}
+    <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
+    <div className="gl-connection-actions">{presentation.key === 'active' && <button className="gl-secondary-action" disabled={busy || !verified} onClick={() => onAction('pause')}><Pause size={16} />Pausar entradas</button>}{presentation.key === 'paused' && <button className="gl-primary-action" disabled={busy || !verified} onClick={() => onAction('resume')}><Play size={16} />Reanudar entradas</button>}{connection.desiredState !== 'disconnected' && <button className="gl-disconnect-action" disabled={busy} onClick={() => onAction('disconnect')}><Unplug size={15} />Desconectar cuenta</button>}</div>
+    <div className="gl-private-note"><ShieldCheck size={15} /><span>Pausar entradas mantiene la gestión del stop y del trailing de las posiciones existentes.</span></div>
+  </section>;
+}
+
+function DisconnectConfirmation({ busy, onCancel, onConfirm }) {
+  const panel = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    panel.current?.focus();
+    const key = (event) => {
+      if (event.key === 'Escape' && !busy) onCancel();
+      if (event.key !== 'Tab') return;
+      const buttons = [...panel.current.querySelectorAll('button:not(:disabled)')];
+      const first = buttons[0], last = buttons[buttons.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('keydown', key); previous?.focus(); };
+  }, [onCancel, busy]);
+  return <div className="gl-confirm-overlay"><section className="gl-confirm-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-disconnect-title" aria-describedby="gl-disconnect-detail"><Unplug size={28} /><h2 id="gl-disconnect-title">¿Desconectar tu cuenta?</h2><p id="gl-disconnect-detail">Solicitaremos detener nuevas entradas; el cambio requiere confirmación del servidor. Si hay posiciones abiertas, el bot mantendrá su protección hasta que se cierren. El cupo se libera al finalizar; desconectar no cierra operaciones inmediatamente.</p><div><button className="gl-secondary-action" disabled={busy} onClick={onCancel}>Conservar conexión</button><button className="gl-primary-action" disabled={busy} onClick={onConfirm}>{busy ? 'Solicitando…' : 'Solicitar desconexión'}</button></div></section></div>;
+}
+
+export default function GalaxyLabs({ user }) {
+  const [state, setState] = useState(null), [loading, setLoading] = useState(true), [stale, setStale] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirm, setConfirm] = useState(false);
+  const [owner, setOwner] = useState(user?.id);
+  const alive = useRef(false), pending = useRef(false), revision = useRef(0), watcher = useRef(null);
+  useEffect(() => {
+    alive.current = true; revision.current++; pending.current = false;
+    setState(null); setLoading(true); setStale(false); setBusy(false); setError(''); setConfirm(false); setOwner(user?.id);
+    const resource = watchVisibleResource({ interval: 5000,
+      load: async () => { const version = revision.current; return pending.current ? { skip: true } : { version, next: await galaxyLabs.status() }; },
+      onData: ({ version, next, skip }) => { if (!skip && version === revision.current && !pending.current) { setState(next); setLoading(false); setStale(false); } },
+      onError: () => { if (!pending.current) { setStale(true); setLoading(false); } },
+    });
+    watcher.current = resource;
+    return () => { alive.current = false; revision.current++; resource.stop(); };
+  }, [user?.id]);
+  const action = async (name, payload) => {
+    if (pending.current) return;
+    pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
+    try {
+      const next = name === 'connect' ? await galaxyLabs.connect(payload) : await galaxyLabs[name](state.connection.id);
+      if (alive.current && version === revision.current) { setState(next); setStale(false); setLoading(false); setConfirm(false); }
+    } catch (cause) {
+      if (alive.current && version === revision.current) { setError(cause.message); setStale(true); setConfirm(false); }
+    } finally {
+      if (version === revision.current) { pending.current = false; revision.current++;
+        if (alive.current) { setBusy(false); watcher.current?.refresh(); } }
+    }
+  };
+  const requestAction = (name) => name === 'disconnect' ? setConfirm(true) : action(name);
+  const closeConfirm = useCallback(() => setConfirm(false), []);
+  const visibleState = owner === user?.id ? state : null;
+  return <section className="gl-page" aria-labelledby="gl-title">
+    <header className="gl-hero"><div className="gl-hero-copy"><span className="gl-lab-label"><span />LABORATORIO GALAXY · SOLO DEMO</span><h1 id="gl-title">Galaxy <em>Labs<span>.</span></em></h1><p className="gl-hero-lead">Donde las estrategias<br />se ponen a prueba.</p><p className="gl-hero-detail">Conecta tu demo y explora la ruptura de rangos en el oro. El bot trabaja en el servidor, incluso cuando tú te desconectas.</p><div className="gl-hero-tags"><span><Atom size={14} />Ruptura de rangos</span><span><ShieldCheck size={14} />Entorno experimental</span></div></div><LaboratoryArt /></header>
+    <div className="gl-status-bar"><span className={`gl-lab-status ${!loading && !stale && visibleState?.workerOnline ? 'online' : ''}`}><i />{loading ? 'Comprobando laboratorio' : stale ? 'Estado sin verificar' : visibleState?.workerOnline ? 'Laboratorio disponible' : 'Laboratorio sin conexión'}</span><span>Deriv-Demo <b>·</b> XAUUSD <b>·</b> M5</span><button type="button" disabled={busy} onClick={() => watcher.current?.refresh()} aria-label="Actualizar estado del laboratorio"><RefreshCw size={15} />Actualizar</button></div>
+    {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
+    {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
+    <div className="gl-workspace">{visibleState?.connection ? <LabsConnectionCard state={visibleState} busy={busy} stale={stale} onAction={requestAction} /> : <LabsConnectForm key={user?.id} state={visibleState} loading={loading} stale={stale} busy={busy} onConnect={(payload) => action('connect', payload)} />}<aside className="gl-lab-aside"><LabsCapacity state={visibleState} loading={loading} stale={stale} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos que pertenece al servidor demo y permite operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
+    <footer className="gl-footer"><FlaskConical size={18} /><p><strong>Estamos en laboratorio.</strong> Solo cuentas demo, sin dinero real. Los resultados de las pruebas no garantizan rendimiento futuro.</p><span>GALAXY LABS / EXPERIMENTAL</span></footer>
+    {confirm && <DisconnectConfirmation busy={busy} onCancel={closeConfirm} onConfirm={() => action('disconnect')} />}
+  </section>;
+}
