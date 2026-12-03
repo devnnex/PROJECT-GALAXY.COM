@@ -16,6 +16,15 @@ function harness(){
  return {...deps,handler:createLabsHandler(deps)};
 }
 
+it('routes member analytics through its JWT without accepting a target user or connection',async()=>{
+ const h=harness();
+ expect((await h.handler(request({action:'my-analytics',periodDays:7,userId:'someone-else',connectionId:id}))).status).toBe(200);
+ expect(h.userRpc).toHaveBeenCalledExactlyOnceWith('Bearer member','get_my_galaxy_labs_analytics',{p_period_days:7});
+ expect(h.adminRpc).not.toHaveBeenCalled();
+ for(const periodDays of [0,7,30,90])expect(validateMemberInput({action:'my-analytics',periodDays})).toEqual({action:'my-analytics',periodDays});
+ for(const periodDays of ['30',365,-1,null])expect(()=>validateMemberInput({action:'my-analytics',periodDays})).toThrow('INVALID_REQUEST');
+});
+
 it('forwards Analytics reads through the authenticated member JWT and bounds supported ranges',async()=>{
  const h=harness();
  const response=await h.handler(request({action:'admin-analytics',periodDays:7,userId:'spoofed'}));

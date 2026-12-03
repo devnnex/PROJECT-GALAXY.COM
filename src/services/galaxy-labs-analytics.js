@@ -32,8 +32,9 @@ function normalizedMetrics(row) {
 }
 
 /** Accept only the owner-only analytics contract; never retain arbitrary fields or credentials. */
-export function normalizeLabsAnalytics(data) {
-  if (!data || data.canAdmin !== true || !dateTime(data.serverNow) || !PERIODS.has(data.periodDays) || !Array.isArray(data.accounts) || data.accounts.length > 1000) return fail();
+export function normalizeLabsAnalytics(data, { scope = 'admin' } = {}) {
+  const own = scope === 'member';
+  if (!data || (own ? data.canViewOwn !== true || typeof data.userId !== 'string' || !data.userId : data.canAdmin !== true) || !dateTime(data.serverNow) || !PERIODS.has(data.periodDays) || !Array.isArray(data.accounts) || data.accounts.length > 1000) return fail();
   const identities = new Set();
   const accounts = data.accounts.map((row) => {
     if (!row || typeof row.connectionId !== 'string' || !row.connectionId || row.connectionId.length > 64 || identities.has(row.connectionId)
@@ -43,6 +44,7 @@ export function normalizeLabsAnalytics(data) {
       || !Array.isArray(row.events) || row.events.length > 200 || !finite(row.activeSeconds) || row.activeSeconds < 0 || !finite(row.pausedSeconds) || row.pausedSeconds < 0
       || row.unobservedSeconds != null && (!finite(row.unobservedSeconds) || row.unobservedSeconds < 0)) return fail();
     identities.add(row.connectionId);
+    if (own && row.userId !== data.userId) return fail();
     const dates = new Set();
     const daily = row.daily.map((day) => {
       if (!dateKey(day?.date) || dates.has(day.date)) return fail();
@@ -63,7 +65,7 @@ export function normalizeLabsAnalytics(data) {
       activeSeconds: row.activeSeconds, pausedSeconds: row.pausedSeconds, unobservedSeconds: row.unobservedSeconds ?? null,
       activityTruncated: row.activityTruncated === true, eventsTruncated: row.eventsTruncated === true };
   });
-  return { canAdmin: true, serverNow: data.serverNow, periodDays: data.periodDays, accounts, receivedAt: Date.now() };
+  return { canAdmin: !own, ...(own ? { canViewOwn: true, userId: data.userId } : {}), serverNow: data.serverNow, periodDays: data.periodDays, accounts, receivedAt: Date.now() };
 }
 
 export function analyticsMoney(value, currency = 'USD', digits = 2) {

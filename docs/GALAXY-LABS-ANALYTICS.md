@@ -2,6 +2,8 @@
 
 Analytics es una pestaña privada de Galaxy Labs. Tanto la interfaz como PostgreSQL comprueban la identidad registrada y activa `elkin56ty@gmail.com`, sin distinguir mayúsculas. Ser administrador general no concede acceso. El historial no contiene contraseñas, ciphertext ni tokens y no permite acceso directo a tablas desde el cliente.
 
+Los miembros también pueden ver **sus propias estadísticas** debajo de su conexión mediante una API independiente, `my-analytics`. PostgreSQL toma el usuario del JWT y filtra los datos antes de devolverlos; ningún miembro puede elegir otra identidad o consultar el panel general de Elkin. [Arte animado y vista personal](./GALAXY-LABS-ART.md).
+
 ## Conexiones y avisos
 
 La reserva transaccional ocupa uno de los dos cupos inmediatamente: con una reserva quedan **1 cupo disponible**. Una solicitud en preparación todavía no es una conexión operativa. El primer informe MT5 activo, con identidad, modo, permisos, versión y lease válidos, crea una notificación `GALAXY_LABS_CONNECTED` exclusivamente para Elkin. Incluye miembro, cuenta, tipo y cupos disponibles en ese momento.

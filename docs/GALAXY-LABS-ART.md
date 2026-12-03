@@ -1,0 +1,13 @@
+# Botellas y estadísticas personales
+
+Recurso final: `public/galaxy-labs-flasks.webp` (1122 × 1402, aproximadamente 199 KiB). Se obtuvo con la herramienta integrada **image_gen**, utilizando la ilustración aportada como referencia principal. Se conserva el PNG original en el directorio local de imágenes generadas; la copia del proyecto se codificó en WebP para reducir la descarga.
+
+Prompt final utilizado:
+
+> Use case: precise-object-edit. Asset type: Galaxy Labs website illustration, final raster asset for integration. Primary reference is the user's attached portrait artwork showing TWO PHOTOREALISTIC GLASS laboratory flasks: small cyan Au flask lower left and large luminous violet atom flask on right, purple/cyan vapor, glowing liquid with sparkling bubbles and floor reflections against nearly black violet background. Preserve that illustration as exactly as possible: flask shapes, positions, glass reflections, cyan/violet colors, readable Au and atom symbol, smoke and floor reflections. The other screenshot of the Galaxy Labs UI is context only; DO NOT reproduce a webpage or its text. Produce ONLY the photorealistic flasks illustration matching the user's image, full portrait 4:5 composition, both bottles entirely visible with original effects, no extra text/UI/frames/watermarks. Keep liquids about same levels: large bottle liquid surface around y48%, small bottle around y65%. Background almost black #090a10, subtly fading to black around outer edges. High quality, vivid interior neon sparkle suitable for adding live animated particle overlays in code. Preserve all main visual properties of the user's reference, do not redesign as flat vector.
+
+`GalaxyLaboratoryArt.jsx` añade partículas SVG con dos recortes en el interior de los líquidos, destellos, brillo superficial y vapor. La animación usa CSS, respeta `prefers-reduced-motion` y no interviene en el EA ni en las solicitudes de trading.
+
+El miembro con una conexión ve sus controles y las estadísticas personales debajo. La acción `my-analytics` usa exclusivamente el JWT actual; no acepta un usuario ni una cuenta objetivo. PostgreSQL limita cuentas e intervalos al `user_id` autenticado. El cliente comprueba también la identidad de la respuesta y de cada cuenta. El panel administrativo de todas las cuentas sigue restringido a Elkin.
+
+El indicador verde «Conectado» representa únicamente un estado activo verificado y reciente. Solicitudes pendientes, pérdida de conexión, vencimiento o pausa muestran el estado correspondiente. Se trata de un indicador con forma de botón, no de una orden para habilitar trading. La vista personal conserva los controles de pausa/desconexión y no inventa importes antes de recibir métricas válidas.

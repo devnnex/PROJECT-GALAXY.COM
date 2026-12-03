@@ -34,6 +34,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    // Admin authorization is checked against auth.users inside each user-JWT RPC.
    if(input.action==='admin-status')return json(await userRpc(authorization,'get_galaxy_labs_admin',{}));
    if(input.action==='admin-analytics')return json(await userRpc(authorization,'get_galaxy_labs_analytics',{p_period_days:input.periodDays}));
+   if(input.action==='my-analytics')return json(await userRpc(authorization,'get_my_galaxy_labs_analytics',{p_period_days:input.periodDays}));
    if(input.action==='admin-disconnect')return json(await userRpc(authorization,'admin_disconnect_galaxy_lab',{p_connection_id:input.connectionId}),202);
    if(input.action==='admin-set-expiry')return json(await userRpc(authorization,'admin_set_galaxy_lab_expiry',{p_connection_id:input.connectionId,p_duration_seconds:input.durationSeconds}),202);
    if(input.action==='connect'){

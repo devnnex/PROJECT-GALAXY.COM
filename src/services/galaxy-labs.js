@@ -51,6 +51,11 @@ async function request(action, payload = {}) {
     }
     if (data?.error) throw new Error(publicError(data));
     if (action === 'admin-analytics') return normalizeLabsAnalytics(data);
+    if (action === 'my-analytics') {
+      const own = normalizeLabsAnalytics(data, { scope: 'member' });
+      if (own.userId !== auth.session.user?.id) throw new Error(fallback);
+      return own;
+    }
     if (action.startsWith('admin-')) {
       if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
       return { canAdmin: true, serverNow: data.serverNow, receivedAt: Date.now(), workerOnline: data.workerOnline === true, adminConnections: data.adminConnections.map(publicConnection) };
@@ -103,6 +108,10 @@ export const galaxyLabs = {
   adminAnalytics(periodDays = 30) {
     if (![0, 7, 30, 90].includes(periodDays)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
     return request('admin-analytics', { periodDays });
+  },
+  myAnalytics(periodDays = 30) {
+    if (![0, 7, 30, 90].includes(periodDays)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
+    return request('my-analytics', { periodDays });
   },
   adminDisconnect: (connectionId) => request('admin-disconnect', { connectionId }),
   adminSetExpiry(connectionId, durationSeconds) {

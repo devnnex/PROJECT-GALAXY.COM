@@ -11,6 +11,13 @@ const account = (updates = {}) => ({ connectionId: 'connection-a', userId: 'memb
 const response = (updates = {}) => ({ canAdmin: true, serverNow: '2026-12-03T12:00:00Z', periodDays: 30, accounts: [account()], ...updates });
 
 describe('private analytics transport normalization', () => {
+  it('accepts an own-data response separately and rejects mixed ownership or administrative access', () => {
+    const own = response({ canAdmin: false, canViewOwn: true, userId: 'member-a' });
+    expect(normalizeLabsAnalytics(own, { scope: 'member' })).toMatchObject({ canAdmin: false, canViewOwn: true, userId: 'member-a' });
+    expect(() => normalizeLabsAnalytics(own)).toThrow();
+    expect(() => normalizeLabsAnalytics(response(), { scope: 'member' })).toThrow();
+    expect(() => normalizeLabsAnalytics({ ...own, accounts: [account({ userId: 'member-b' })] }, { scope: 'member' })).toThrow();
+  });
   it('projects every level and drops credentials or arbitrary backend data', () => {
     const row = account({ password: 'never-retain', encryptedPassword: 'never-retain', metrics: metrics({ secret: 'never-retain' }),
       daily: [{ date: '2026-12-02', ...financial(), password: 'never-retain' }], events: [{ at: '2026-12-03T11:00:00Z', kind: 'requested_pause', state: 'paused', password: 'never-retain' }] });

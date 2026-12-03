@@ -8,7 +8,7 @@ export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  const action=input.action;
  if(action==='status'||action==='admin-status')return {action};
- if(action==='admin-analytics'){
+ if(action==='admin-analytics'||action==='my-analytics'){
   const periodDays=input.periodDays===undefined?30:input.periodDays;
   if(![0,7,30,90].includes(periodDays))fail('INVALID_REQUEST');
   return {action,periodDays};

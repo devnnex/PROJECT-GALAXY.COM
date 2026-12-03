@@ -1,0 +1,21 @@
+.gl-bottle-art{position:relative;isolation:isolate;width:min(100%,490px);aspect-ratio:1122/1402;justify-self:center;align-self:center;margin:-24px 0 -18px;pointer-events:none;contain:layout style;mask-image:linear-gradient(to bottom,transparent 0%,#000 8%,#000 90%,transparent 100%);-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 8%,#000 90%,transparent 100%)}
+.gl-bottle-art img{display:block;width:100%;height:auto;object-fit:contain;mix-blend-mode:screen}
+.gl-bottle-art{mix-blend-mode:screen}
+.gl-bottle-effects{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.gl-bottle-particles.violet{color:#f3a8ff}.gl-bottle-particles.cyan{color:#95fff7}
+.gl-bottle-bubble{fill:currentColor;fill-opacity:.28;stroke:currentColor;stroke-width:1.7;animation:gl-bottle-rise var(--duration) linear var(--delay) infinite;will-change:transform,opacity}
+.gl-bottle-spark{stroke:currentColor;stroke-width:2;stroke-linecap:round;opacity:0;transform-box:fill-box;transform-origin:center;animation:gl-bottle-twinkle 3.2s ease-in-out var(--delay) infinite}
+.gl-bottle-surface{stroke-width:3;fill:none;opacity:.25;animation:gl-bottle-shimmer 4s ease-in-out infinite}.gl-bottle-surface.violet{stroke:#f399ff}.gl-bottle-surface.cyan{stroke:#a9fff7;animation-delay:-2s}
+.gl-bottle-vapor{stroke-width:12;stroke-linecap:round;opacity:.13;filter:blur(7px);animation:gl-bottle-vapor 6s ease-in-out infinite;transform-box:fill-box;transform-origin:center bottom}.gl-bottle-vapor.violet{stroke:#cb76ff}.gl-bottle-vapor.cyan{stroke:#62ddff;animation-delay:-3s}
+.gl-connected-status{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid #aeff8766;border-radius:999px;padding:11px 19px;background:linear-gradient(125deg,#c0ff93,#81ffad);color:#103322;font:800 12px 'DM Sans',sans-serif;letter-spacing:.02em;box-shadow:0 0 22px #7dff9d26,inset 0 1px 0 #efffe5a1;cursor:default}
+.gl-connected-status>i{width:7px;height:7px;background:#196a36;border-radius:50%;box-shadow:0 0 0 4px #24784318}
+.gl-personal-results{margin-top:26px;padding-top:21px;border-top:1px solid #bda4dc20}.gl-personal-heading{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:15px}.gl-personal-heading h2{margin:5px 0 0;font:600 22px 'Manrope',sans-serif;color:#e9ddf7}.gl-personal-heading>span{font-size:10px;color:#afa0be}
+.gl-hero.gl-hero-compact .gl-bottle-art{display:none}
+@keyframes gl-bottle-rise{0%{transform:translate(0,0);opacity:0}12%{opacity:.75}85%{opacity:.65}100%{transform:translate(var(--drift),var(--rise));opacity:0}}
+@keyframes gl-bottle-twinkle{0%,50%,100%{opacity:.05;transform:scale(.45)}65%{opacity:.9;transform:scale(1)}82%{opacity:.12;transform:scale(.6)}}
+@keyframes gl-bottle-shimmer{0%,100%{opacity:.15}50%{opacity:.55}}
+@keyframes gl-bottle-vapor{0%,100%{transform:translateY(0) scaleX(1);opacity:.09}50%{transform:translateY(-9px) scaleX(1.09);opacity:.2}}
+@media(max-width:1050px){.gl-bottle-art{width:100%;max-width:420px;margin:-5px 0}}
+@media(max-width:760px){.gl-page .gl-hero{grid-template-columns:1fr .95fr}.gl-bottle-art{width:110%;max-width:none;margin-left:-15px}.gl-personal-heading{align-items:flex-start;flex-direction:column;gap:7px}}
+@media(max-width:580px){.gl-page .gl-hero{grid-template-columns:1fr;padding-top:12px}.gl-bottle-art{width:min(100%,350px);margin:-24px auto -16px}.gl-page .gl-hero .gl-hero-copy{position:relative;z-index:1}.gl-connected-status{padding:10px 16px;font-size:11px}}
+@media(prefers-reduced-motion:reduce){.gl-bottle-art *{animation:none!important;will-change:auto}.gl-bottle-bubble,.gl-bottle-spark{opacity:.25}.gl-bottle-vapor{opacity:.1}}

@@ -5,6 +5,15 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('binds personal analytics to the current authenticated session identity', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session', user: { id: 'member-a' } } } });
+  backend.invoke.mockResolvedValue({ data: { canAdmin: false, canViewOwn: true, userId: 'member-a', serverNow: new Date().toISOString(), periodDays: 7, accounts: [] } });
+  expect(await galaxyLabs.myAnalytics(7)).toMatchObject({ canViewOwn: true, userId: 'member-a', accounts: [] });
+  expect(backend.invoke.mock.calls[0][1].body).toEqual({ action: 'my-analytics', periodDays: 7 });
+  backend.invoke.mockResolvedValue({ data: { canViewOwn: true, userId: 'other-user', serverNow: new Date().toISOString(), periodDays: 7, accounts: [] } });
+  await expect(galaxyLabs.myAnalytics(7)).rejects.toThrow('No pudimos');
+});
+
 it('loads analytics only through an authenticated private request with a supported period', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'private-session' } } });
   backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), periodDays: 30, accounts: [], privateKey: 'must-not-leak' } });

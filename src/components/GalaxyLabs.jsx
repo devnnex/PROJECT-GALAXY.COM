@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Atom, BarChart3, Check, CircleCheck, Cpu, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, Atom, BarChart3, Check, CircleCheck, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
 import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
+import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import '../galaxy-labs.css';
@@ -22,22 +23,6 @@ export function LabsCountdown({ connection, now, stale = false }) {
   const days = seconds === null ? 0 : Math.floor(seconds / 86400);
   const clock = seconds === null ? 'Sin límite de tiempo' : `${days ? `${days}d ` : ''}${String(Math.floor(seconds % 86400 / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   return <div className={`gl-countdown ${seconds === 0 ? 'expired' : ''}`}><small>{seconds === 0 ? 'Tiempo terminado' : 'Tiempo disponible'}{stale ? ' · estado sin verificar' : ''}</small><strong role="timer" aria-label="Tiempo disponible">{clock}</strong></div>;
-}
-
-function LaboratoryArt() {
-  const id = useId().replace(/:/g, '');
-  return <div className="gl-laboratory" aria-hidden="true">
-    <div className="gl-art-orbit orbit-a" /><div className="gl-art-orbit orbit-b" />
-    <svg className="gl-neural-map" viewBox="0 0 460 350" fill="none">
-      <path d="M65 100L122 65L187 91L256 45L320 86L393 62M65 100L103 174L187 91L222 160L320 86L369 179L393 62M103 174L62 257L151 280L222 160L294 246L369 179L402 277M151 280L228 316L294 246L402 277" />
-      {[[65,100],[122,65],[187,91],[256,45],[320,86],[393,62],[103,174],[222,160],[369,179],[62,257],[151,280],[294,246],[402,277],[228,316]].map(([cx,cy], i) => <circle key={i} cx={cx} cy={cy} r={i % 3 === 0 ? 3 : 2} className={`gl-node node-${i % 3}`} />)}
-    </svg>
-    <div className="gl-flask gl-flask-side"><div className="gl-flask-cap" /><div className="gl-flask-neck" /><div className="gl-flask-body"><div className="gl-fluid fluid-cyan"><i /><i /><i /></div><span className="gl-flask-reflection" /><b>Au</b></div><span className="gl-flask-base" /></div>
-    <div className="gl-flask gl-flask-main"><div className="gl-flask-cap" /><div className="gl-flask-neck" /><div className="gl-flask-body"><div className="gl-fluid"><i /><i /><i /><i /></div><span className="gl-flask-reflection" /><div className="gl-flask-atom"><Atom strokeWidth={1.25} /></div><span className="gl-measure m1" /><span className="gl-measure m2" /><span className="gl-measure m3" /></div><span className="gl-flask-base" /></div>
-    <div className="gl-art-tag gl-art-tag-a"><Cpu size={14} /><span>INTELIGENCIA<br /><b>EN EXPERIMENTACIÓN</b></span></div>
-    <div className="gl-art-tag gl-art-tag-b"><span className="gl-particle-dot" />XAUUSD <span>·</span> M5</div>
-    <div className="gl-platform-shadow" />
-  </div>;
 }
 
 export function LabsCapacity({ state, loading = false, stale = false }) {
@@ -119,7 +104,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     REMOVAL_PENDING: 'Estamos comprobando que la cuenta haya quedado detenida antes de liberar su cupo.',
   })[connection.messageCode];
   return <section className={`gl-connection-card tone-${presentation.tone}`} aria-labelledby="gl-connection-title">
-    <div className="gl-connection-top"><span className="gl-section-icon">{presentation.key === 'active' ? <CircleCheck size={24} /> : pending ? <LoaderCircle size={24} className="gl-spin" /> : <FlaskConical size={24} />}</span><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.key === 'active' ? `${real ? 'REAL' : 'DEMO'} ACTIVA` : presentation.key === 'paused' ? 'ENTRADAS PAUSADAS' : 'EN LABORATORIO'}</span></div>
+    <div className="gl-connection-top"><span className="gl-section-icon">{presentation.key === 'active' ? <CircleCheck size={24} /> : pending ? <LoaderCircle size={24} className="gl-spin" /> : <FlaskConical size={24} />}</span>{presentation.key === 'active' ? <button type="button" className="gl-connected-status" aria-label="Conectado: bot operativo" aria-disabled="true"><i />Conectado<Check size={15} /></button> : <span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.key === 'paused' ? 'ENTRADAS PAUSADAS' : 'EN LABORATORIO'}</span>}</div>
     <div className="gl-card-eyebrow">TU CONEXIÓN PERSONAL</div>
     <h2 id="gl-connection-title" role="status" aria-live="polite">{presentation.label}</h2>
     <p className="gl-card-intro">{presentation.detail}</p>
@@ -248,12 +233,13 @@ export default function GalaxyLabs({ user }) {
     setView(next); event.currentTarget.querySelector(`#gl-tab-${next}`)?.focus();
   };
   return <section className="gl-page" aria-labelledby="gl-title">
-    <header className={`gl-hero ${activeView === 'analytics' ? 'gl-hero-compact' : ''}`}><div className="gl-hero-copy"><span className="gl-lab-label"><span />LABORATORIO GALAXY · DEMO Y REAL</span><h1 id="gl-title">Galaxy <em>Labs<span>.</span></em></h1><p className="gl-hero-lead">Donde las estrategias<br />se ponen a prueba.</p><p className="gl-hero-detail">Conecta tu cuenta y explora la ruptura de rangos en el oro. El bot trabaja en el servidor, incluso cuando tú te desconectas.</p><div className="gl-hero-tags"><span><Atom size={14} />Ruptura de rangos</span><span><ShieldCheck size={14} />Entorno experimental</span></div></div><LaboratoryArt /></header>
+    <header className={`gl-hero ${activeView === 'analytics' ? 'gl-hero-compact' : ''}`}><div className="gl-hero-copy"><span className="gl-lab-label"><span />LABORATORIO GALAXY · DEMO Y REAL</span><h1 id="gl-title">Galaxy <em>Labs<span>.</span></em></h1><p className="gl-hero-lead">{visibleState?.connection ? <>Tu laboratorio.<br />Tu bot, a la vista.</> : <>Donde las estrategias<br />se ponen a prueba.</>}</p><p className="gl-hero-detail">{visibleState?.connection ? 'Consulta el estado y los resultados de tu cuenta. Tu laboratorio permanece en el servidor cuando cierras tus aplicaciones.' : 'Conecta tu cuenta y explora la ruptura de rangos en el oro. El bot trabaja en el servidor, incluso cuando tú te desconectas.'}</p><div className="gl-hero-tags"><span><Atom size={14} />Ruptura de rangos</span><span><ShieldCheck size={14} />Entorno experimental</span></div></div><GalaxyLaboratoryArt /></header>
     {adminAllowed && <div className="gl-views" role="tablist" aria-label="Secciones privadas de Galaxy Labs" onKeyDown={switchTab}>{[['laboratory', 'Laboratorio', FlaskConical], ['analytics', 'Analytics', BarChart3]].map(([id, label, Icon]) => <button key={id} id={`gl-tab-${id}`} role="tab" aria-selected={activeView === id} aria-controls={`gl-panel-${id}`} tabIndex={activeView === id ? 0 : -1} disabled={busy} onClick={() => setView(id)}><Icon size={17} />{label}{id === 'analytics' && <span><LockKeyhole size={11} />Privado</span>}</button>)}</div>}
     <div className="gl-status-bar"><span className={`gl-lab-status ${!loading && !stale && visibleState?.workerOnline ? 'online' : ''}`}><i />{loading ? 'Comprobando laboratorio' : stale ? 'Estado sin verificar' : visibleState?.workerOnline ? 'Laboratorio disponible' : 'Laboratorio sin conexión'}</span><span>Demo / Real <b>·</b> XAUUSD <b>·</b> M5</span><button type="button" disabled={busy} onClick={() => watcher.current?.refresh()} aria-label="Actualizar estado del laboratorio"><RefreshCw size={15} />Actualizar</button></div>
     {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
     {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
     {activeView === 'laboratory' ? <div id="gl-panel-laboratory" role={adminAllowed ? 'tabpanel' : undefined} aria-labelledby={adminAllowed ? 'gl-tab-laboratory' : undefined}><div className="gl-workspace"><LabsAccountPanel state={visibleState} loading={loading} stale={stale} busy={busy} accountKey={user?.id} now={now} onConnect={(payload) => action('connect', payload)} onAction={requestAction} onRefresh={() => watcher.current?.refresh()} /><aside className="gl-lab-aside"><LabsCapacity state={visibleState} loading={loading} stale={stale} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos el tipo de cuenta, su servidor y los permisos para operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
+    {visibleState?.connection && <section className="gl-personal-results" aria-label="Mi laboratorio y rendimiento"><div className="gl-personal-heading"><div><span className="gl-card-eyebrow"><BarChart3 size={14} /> TU CUENTA, TUS RESULTADOS</span><h2>Así va tu bot</h2></div><span>MT5 {visibleState.connection.login} · XAUUSD / M5</span></div><GalaxyLabsAnalyticsWorkspace key={user.id+'-'+visibleState.connection.id} user={user} scope="member" /></section>}
     <LabsAdminPanel user={user} state={visibleState} adminState={owner === user?.id ? adminState : null} stale={stale || adminStale} busy={busy} now={adminNow} onDisconnect={(connection) => setConfirm({ id: connection.id, login: connection.login, admin: true })} onSetExpiry={(id, seconds) => adminAction('expiry', id, seconds)} />
     </div> : <div id="gl-panel-analytics" role="tabpanel" aria-labelledby="gl-tab-analytics"><GalaxyLabsAnalyticsWorkspace key={user.id} user={user} /></div>}
     <footer className="gl-footer"><FlaskConical size={18} /><p><strong>Estamos en laboratorio.</strong> Las cuentas reales operan con dinero real y pueden perder fondos. Los resultados de las pruebas no garantizan rendimiento futuro.</p><span>GALAXY LABS / EXPERIMENTAL</span></footer>

@@ -13,6 +13,17 @@ const data = { canAdmin: true, serverNow: '2026-12-03T12:00:00Z', periodDays: 30
 const view = (props = {}) => renderToStaticMarkup(<GalaxyLabsAnalytics user={user} data={data} {...props} />);
 
 describe('private Galaxy Labs Analytics', () => {
+  it('shows a member their personal analysis only when the server and every row match their identity', () => {
+    const member = { id: 'member-a', email: 'member@example.invalid' };
+    const own = { ...data, canAdmin: false, canViewOwn: true, userId: member.id, accounts: [{ ...account, userId: member.id }] };
+    const render = (response = own) => view({ user: member, scope: 'member', data: response });
+    expect(render()).toContain('Tu bot, <span>en perspectiva.');
+    expect(render()).toContain('90,00 USD');
+    expect(render()).not.toContain('Analytics privado · Elkin');
+    expect(render({ ...own, userId: 'other-user' })).toBe('');
+    expect(render({ ...own, accounts: [{ ...account, userId: 'other-user' }] })).toBe('');
+    expect(render({ ...own, canViewOwn: false })).toBe('');
+  });
   it('requires both the exact owner email and server authorization', () => {
     expect(view({ user: { email: 'another@example.invalid' } })).toBe('');
     expect(view({ user: { email: 'elkin56ty@gmail.com.evil' } })).toBe('');

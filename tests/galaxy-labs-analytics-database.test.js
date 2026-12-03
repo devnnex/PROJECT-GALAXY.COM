@@ -35,7 +35,7 @@ beforeAll(async()=>{
  create function dispatch_pending_push() returns void language sql as $$select$$;
  create function queue_notification_push() returns trigger language plpgsql as $$begin return new;end;$$;
  create trigger notification_web_push after insert on notifications for each row execute function queue_notification_push();`);
- for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql']){
+ for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql']){
   const migration=readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');await db.exec(migration);await db.exec(migration);
  }
  await db.exec("insert into galaxy_labs_protected_accounts(login) values('700001'),('700002')");
@@ -46,6 +46,36 @@ beforeEach(async()=>{
  await who(member);await poll();
 });
 afterAll(async()=>db?.close());
+
+it('lets each registered member read only their own current and archived statistics',async()=>{
+ await reserve();await reserve(other,'100002');
+ const jobs=(await poll()).jobs;
+ for(const job of jobs){await report(job);expect(await ingest(job)).toEqual({accepted:true});}
+ const mine=()=>value('select get_my_galaxy_labs_analytics(30) result');
+ await who(member);let own=await mine();
+ expect(own).toMatchObject({canAdmin:false,canViewOwn:true,userId:member});
+ expect(own.accounts).toHaveLength(1);expect(own.accounts[0]).toMatchObject({userId:member,login:'100001'});
+ expect(JSON.stringify(own)).not.toContain('100002');
+ await expect(analytics()).rejects.toThrow('ACCESS_DENIED');
+ await who(other);own=await mine();expect(own.accounts).toHaveLength(1);expect(own.accounts[0].login).toBe('100002');
+ await who(admin);expect((await mine()).accounts).toHaveLength(0);expect((await analytics()).accounts).toHaveLength(2);
+ await who(member);const row=jobs.find(job=>job.login==='100001');
+ await value("select request_galaxy_lab_action($1,'disconnect') result",[row.id]);
+ const removed=(await poll()).jobs.find(job=>job.id===row.id);expect(await report(removed,'disconnected')).toEqual({accepted:true});
+ own=await mine();expect(own.accounts[0].disconnectedAt).toBeTruthy();expect(own.accounts[0].metrics.netProfit).toBe(65);
+ expect(JSON.stringify(own)).not.toMatch(/encrypted_password|leaseToken|100002/);
+});
+
+it('denies member analytics to anonymous, suspended and guest identities without granting table access',async()=>{
+ const mine=()=>value('select get_my_galaxy_labs_analytics(30) result');
+ await who(null);await expect(mine()).rejects.toThrow('ACCESS_DENIED');
+ await who(member);await q("update profiles set status='SUSPENDED' where id=$1",[member]);await expect(mine()).rejects.toThrow('ACCESS_DENIED');
+ await q("update profiles set status='ACTIVE',is_guest=true where id=$1",[member]);await expect(mine()).rejects.toThrow('ACCESS_DENIED');
+ await q("update profiles set is_guest=false where id=$1",[member]);await db.exec('set role authenticated');
+ expect((await mine()).canViewOwn).toBe(true);
+ await expect(q('select * from galaxy_labs_analytics_accounts')).rejects.toThrow(/permission denied/);
+ await db.exec('reset role;set role anon');await expect(mine()).rejects.toThrow(/permission denied/);
+});
 
 it('reserves one physical slot immediately and notifies only after the first verified active proof',async()=>{
  await reserve();

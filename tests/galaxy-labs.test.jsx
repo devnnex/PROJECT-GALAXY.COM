@@ -8,6 +8,14 @@ const ready = { capacity: 2, occupied: 0, available: 2, workerOnline: true, conn
 const form = (state, extra = {}) => renderToStaticMarkup(<LabsConnectForm state={state} loading={false} stale={false} busy={false} {...extra} />);
 const panel = (state, extra = {}) => renderToStaticMarkup(<LabsAccountPanel state={state} loading={false} stale={false} busy={false} {...extra} />);
 
+it('shows the neon connected indicator only for a fresh verified active account', () => {
+  const state = { ...ready, connection: { id: 'own', login: '12345', status: 'active', desiredState: 'active', lastHeartbeatAt: new Date().toISOString() } };
+  expect(panel(state)).toContain('Conectado: bot operativo');
+  expect(panel(state, { stale: true })).not.toContain('Conectado: bot operativo');
+  expect(panel({ ...state, connection: { ...state.connection, status: 'provisioning' } })).not.toContain('Conectado: bot operativo');
+  expect(panel({ ...state, workerOnline: false })).not.toContain('Conectado: bot operativo');
+});
+
 it('replaces enrollment with the connected account controls even when all slots are occupied', () => {
   const html = panel({ ...ready, occupied: 2, available: 0, connection: { id: 'owned', login: '12345', status: 'active', desiredState: 'active', lastHeartbeatAt: new Date().toISOString() } });
   expect(html).toContain('Desconectar cuenta 12345');
