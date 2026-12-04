@@ -10,7 +10,13 @@ export function prepareLabsStrategy(source) {
   const declaration = matches[0], end = declaration.index + declaration[0].length;
   const tail = source.slice(end);
   if ((tail.match(/\bLoteDeseado\b/g) || []).length < 2 || !tail.includes('LoteAceptable')) throw new Error('Strategy risk sizing unavailable');
-  return source.slice(0, end) + '\ndouble LabsRequestedLot=0.0;' + tail.replace(/\bLoteDeseado\b/g, 'LabsRequestedLot');
+  const riskCall = /\bLoteAceptable\s*\(\s*tipo\s*,\s*lot\s*,\s*precio\s*,\s*sl\s*\)/g;
+  if ([...tail.matchAll(riskCall)].length !== 1) throw new Error('Unsupported private risk call shape');
+  const finalGuard = /if\s*\(\s*lot\s*<=\s*0\.0\s*\)/g;
+  if ([...tail.matchAll(finalGuard)].length !== 1) throw new Error('Unsupported private final entry guard');
+  const adapted = tail.replace(/\bLoteDeseado\b/g, 'LabsRequestedLot').replace(riskCall, 'LabsAcceptLot(tipo,lot,precio,sl)')
+    .replace(finalGuard, 'if(lot<=0.0 || !LabsFinalEntryCheck(tipo,lot,precio,sl))');
+  return source.slice(0, end) + '\ndouble LabsRequestedLot=0.0;' + adapted;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -23,5 +29,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const source = await readFile(resolve(sourcePath), 'utf8');
   await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareLabsStrategy(source));
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
+  await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
   console.log('Private community build prepared; original source unchanged.');
 }

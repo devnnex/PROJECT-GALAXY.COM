@@ -31,6 +31,10 @@ jobs:
       - name: Run automated tests
         run: npm test
 
+      - name: Verify real USD risk boundaries
+        shell: pwsh
+        run: ./runtime/galaxy-labs/test-real-risk.ps1
+
       - name: Build production application
         run: npm run build
 

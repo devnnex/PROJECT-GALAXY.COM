@@ -83,6 +83,12 @@ export function validateWorkerInput(input){
    for(const key of ['volumeMin','volumeMax','volumeStep'])if(typeof source[key]!=='number'||!Number.isFinite(source[key])||source[key]<0||source[key]>1000000)fail('INVALID_REQUEST');
    Object.assign(heartbeat,{lotControlVersion:1,lotSize:source.lotSize,lotSizeValid:source.lotSizeValid,volumeMin:source.volumeMin,volumeMax:source.volumeMax,volumeStep:source.volumeStep});
   }
+  if(source.riskPolicyVersion!==undefined){
+   if(source.riskPolicyVersion!==1||typeof source.realUsdRiskPolicy!=='boolean'||typeof source.realCapitalReady!=='boolean'
+    ||typeof source.accountCurrency!=='string'||!(/^[A-Z][A-Z0-9]{2,7}$/.test(source.accountCurrency)||source.accountCurrency===''&&source.initialized===false)
+    ||source.realUsdRiskPolicy!==(source.mode===2&&source.accountCurrency==='USD'))fail('INVALID_REQUEST');
+   Object.assign(heartbeat,{riskPolicyVersion:1,realUsdRiskPolicy:source.realUsdRiskPolicy,accountCurrency:source.accountCurrency,realCapitalReady:source.realCapitalReady});
+  }
  }
  if(['active','paused','disconnected'].includes(input.status)&&!heartbeat)fail('INVALID_REQUEST');
  return {action:input.action,id:input.id,version:input.version,leaseToken:input.leaseToken,status:input.status,

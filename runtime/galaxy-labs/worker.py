@@ -25,7 +25,8 @@ OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','')
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
 HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnabled',
-                         'commandVersion','positions','orders','lotControlVersion','lotSize','lotSizeValid','volumeMin','volumeMax','volumeStep')
+                         'commandVersion','positions','orders','lotControlVersion','lotSize','lotSizeValid','volumeMin','volumeMax','volumeStep',
+                         'riskPolicyVersion','realUsdRiskPolicy','accountCurrency','realCapitalReady')
 ANALYTICS_MONEY = ('netProfit','grossProfit','grossLoss','commission','swap','fees')
 ANALYTICS_COUNTS = ('closedTrades','winningTrades','losingTrades','breakevenTrades')
 
@@ -152,7 +153,7 @@ def terminal_active(slot):
 class Runtime:
     def __init__(self,root='/srv/apps/galaxy-labs',state_root='/var/lib/galaxy-labs',
                  runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner,analytics_sender=None,
-                 startup_admission=None,active_probe=None,binary_template=None,binary_admission=None):
+                 startup_admission=None,active_probe=None,binary_template=None,binary_admission=None,binary_release_manifest=None):
         self.root=Path(root)
         self.state_root=Path(state_root)
         self.runner=runner
@@ -165,6 +166,7 @@ class Runtime:
         self.startup_lock=threading.Lock()
         self.binary_template=Path(binary_template) if binary_template is not None else None
         self.binary_admission=binary_admission
+        self.binary_release_manifest=Path(binary_release_manifest) if binary_release_manifest is not None else None
 
     def binary_release(self,job):
         if self.binary_template is None: return None
@@ -182,6 +184,13 @@ class Runtime:
         release=self.binary_release(job)
         if release is None: return None
         data,target,digest,installed=release
+        if self.binary_release_manifest is not None and self.binary_release_manifest.exists() and not state.get('upgradeAuthorizedHash'):
+            manifest=read_json(self.binary_release_manifest,max_bytes=4096)
+            if (not isinstance(manifest,dict) or not isinstance(manifest.get('sha256'),str)
+                    or not re.fullmatch(r'[0-9a-f]{64}',manifest['sha256']) or not isinstance(manifest.get('accountTypes'),list)
+                    or not manifest['accountTypes'] or any(kind not in ACCOUNT_TYPES for kind in manifest['accountTypes'])):
+                raise Rejected('WORKER_ERROR')
+            if manifest['sha256']==digest and job['accountType'] not in manifest['accountTypes']: return None
         if digest==installed and not state.get('upgradeAuthorizedHash'): return None
         self.command(job,False)
         if state.get('upgradeAuthorizedHash')!=digest:
@@ -688,6 +697,7 @@ def main():
     runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),
                     analytics_sender=api.call,startup_admission=resource_admission,active_probe=terminal_active,
                     binary_template='/srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5',
+                    binary_release_manifest='/var/lib/galaxy-labs/binary-release.json',
                     # A serialized replacement stops its existing terminal first;
                     # unlike cold starts, it adds no simultaneous terminal load.
                     binary_admission=lambda:resource_admission(max_load_per_cpu=math.inf))

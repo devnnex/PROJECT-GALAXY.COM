@@ -158,6 +158,21 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn('upgradeAuthorizedHash',worker.read_json(self.runtime.state_path(1)))
         self.assertEqual([call.args[0][0] for call in self.run.call_args_list],['systemctl','systemctl'])
 
+    def test_real_only_binary_release_does_not_restart_or_pause_existing_demo(self):
+        import hashlib
+        self.runtime.process(self.job);self.beat(entryEnabled=True)
+        template=self.root/'template.ex5';template.write_bytes(b'N'*2048)
+        target=self.root/'slots/slot-1/terminal/MQL5/Experts/Devnex/GalaxyLabs.ex5'
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b'O'*2048)
+        manifest=self.root/'release.json';manifest.write_text(json.dumps({'sha256':hashlib.sha256(template.read_bytes()).hexdigest(),'accountTypes':['real']}))
+        self.runtime.binary_template=template;self.runtime.binary_release_manifest=manifest
+        self.run.reset_mock()
+        self.assertEqual(self.runtime.process(self.job)['status'],'active')
+        self.assertEqual(target.read_bytes(),b'O'*2048)
+        self.assertFalse(any(call.args[0][:2]==['systemctl','stop'] for call in self.run.call_args_list))
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'1,1,1060,auto\n')
+
     def test_failed_unobserved_account_can_apply_new_credential_revision(self):
         self.runtime.process(self.job)
         self.run.reset_mock()

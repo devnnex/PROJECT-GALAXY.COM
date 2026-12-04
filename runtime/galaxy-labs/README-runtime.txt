@@ -4,10 +4,18 @@ These files apply only to the seven shared community demo/real slots. They never
 the owner's existing demo/real directories, credentials or systemd units.
 
 Private build dependency
-GalaxyLabs.mq5 includes DevnexOriginal.mqh, an exact copy of the owner's
-XAUUSD_Ruptura_Rangos_M1_M5.mq5. Keep that dependency and generated EX5 files
-outside the public repository. Compile with MetaEditor using the standard
+prepare-build.mjs derives DevnexOriginal.mqh privately from the owner's
+XAUUSD_Ruptura_Rangos_M1_M5.mq5. It preserves original inputs, adapts the
+requested lot references, and routes the single risk acceptance call through
+the wrapper. Keep that dependency and generated EX5 files outside the public
+repository. Compile GalaxyLabs.mq5 with RealRiskPolicy.mqh and the standard
 MQL5 Include directory. The original strategy file is not modified.
+
+Real USD policy: at least USD40 equity before each new entry and at most USD10
+estimated loss to the stop, using broker account money precision. Original
+margin, volume, spread, signal, SL, trailing and one-position guards remain.
+Demo and non-USD real accounts use the original risk function. The estimated
+stop budget does not cap slippage, gaps or transaction costs. No order is forced.
 
 The wrapper checks expected login, account mode, fixed server, XAUUSD and M5
 before initializing/calling the strategy. It reports a private heartbeat
@@ -21,12 +29,12 @@ skips an old signal by resetting the original first-bar marker.
 
 Fixed filesystem and services
   /srv/apps/galaxy-labs/slot-1 through slot-7
-  galaxy-lab-1 and galaxy-lab-2 service users
-  galaxy-labs-terminal@1.service and @2.service
+  galaxy-lab-1 through galaxy-lab-7 service users
+  galaxy-labs-terminal@1.service through @7.service
   /var/lib/galaxy-labs/slot-1.json through slot-7.json: root-only persistent state
   terminal/startup.ini: service-owned 600, UTF-16 private credential config
   terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode and analytics UTC creation cutoff
-  terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil
+  terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil,lotSize-or-auto
   terminal/MQL5/Files/galaxy-labs-heartbeat.json: private live EA evidence
   terminal/MQL5/Files/galaxy-labs-analytics.json: private, atomic cumulative telemetry snapshot
   terminal/MQL5/Files/galaxy-labs-analytics-cutoff.csv: immutable initial broker cutoff for that connection
@@ -36,7 +44,7 @@ Root state directory must be root-owned 700. The service users need private
 access to terminal, Presets and Files directories. They have no shell login.
 
 The fixed root helper /usr/local/libexec/galaxy-labs-reset SLOT must accept
-only 1/2. After the terminal service stops, remove all credential-bearing
+only 1..7. After the terminal service stops, remove all credential-bearing
 terminal data and Wine prefix for THAT SLOT and restore a clean template.
 Never read another slot or owner's MT5 data as a template. Preserve only
 root-owned program binaries, compiled wrapper and required public resources.
@@ -58,7 +66,7 @@ slot1..7, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
 desiredState active/paused/disconnected, positive version and leaseToken.
 Every job explicitly includes accountType demo|real, exact matching server
 Deriv-Demo|DerivSVG-Server, createdAt (ISO UTC creation timestamp), and expiresAt (ISO UTC timestamp or null).
-The two slots are shared across both account types; real does not add slots.
+The seven slots are shared across both account types; real does not add slots.
 All reports contain action worker-report, matching id/version/leaseToken,
 sanitized status/messageCode and live heartbeat when available.
 The backend must reject stale command versions and expired worker leases.

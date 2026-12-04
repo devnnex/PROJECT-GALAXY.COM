@@ -23,11 +23,14 @@ it('shows requested volume, actual bot confirmation, limits and original-strateg
 });
 
 it('adapts only private sizing references while preserving the original input and risk calculation', () => {
-  const fixture = 'input double LoteDeseado=0.10;\nvoid LoteAceptable() {}\ndouble Choose() { return MathMin(LoteDeseado,1); }\nbool Init() { return LoteDeseado>0; }';
+  const fixture = 'input double LoteDeseado=0.10;\nvoid LoteAceptable() {}\ndouble Choose() { if(LoteAceptable(tipo,lot,precio,sl)) return MathMin(LoteDeseado,1); }\nbool Init() { return LoteDeseado>0; }\nvoid Open() { if(lot<=0.0) return; }';
   const adapted = prepareLabsStrategy(fixture);
   expect(adapted).toContain('input double LoteDeseado=0.10;');
   expect(adapted).toContain('MathMin(LabsRequestedLot,1)');
   expect(adapted).toContain('return LabsRequestedLot>0');
+  expect(adapted).toContain('if(LabsAcceptLot(tipo,lot,precio,sl))');
+  expect(adapted).toContain('void LoteAceptable() {}');
+  expect(adapted).toContain('if(lot<=0.0 || !LabsFinalEntryCheck(tipo,lot,precio,sl))');
   expect(fixture).not.toContain('LabsRequestedLot');
   expect(() => prepareLabsStrategy(adapted)).toThrow();
   expect(() => prepareLabsStrategy('input double Other=1;')).toThrow();

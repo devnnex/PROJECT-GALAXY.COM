@@ -87,7 +87,7 @@ async function request(action, payload = {}) {
 function publicConnection(connection) {
   if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
   if (connection.lotSize != null && (typeof connection.lotSize !== 'number' || !Number.isFinite(connection.lotSize) || connection.lotSize <= 0 || connection.lotSize > 1000000)) throw new Error(fallback);
-  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep', 'riskPolicyVersion', 'realUsdRiskPolicy', 'accountCurrency', 'realCapitalReady'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
 }
 
 function publicSlots(data) {

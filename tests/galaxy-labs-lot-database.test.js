@@ -37,6 +37,7 @@ beforeAll(async()=>{
  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql','20261204010000_galaxy_labs_capacity.sql','20261204020000_galaxy_labs_slot_status.sql','20261204030000_galaxy_labs_credentials.sql',file])
   await db.exec(readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8'));
  await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261204050000_galaxy_labs_real_risk.sql',import.meta.url),'utf8'));
  await db.exec("insert into galaxy_labs_protected_accounts(login) values('700001'),('700002')");
 },30000);
 beforeEach(async()=>{
@@ -121,4 +122,19 @@ it('lets the member restore strategy sizing if broker limits reject an already s
  const {saved}=await ready();await setLot(saved.id,.10);const job=(await poll()).jobs[0];
  await value('select report_galaxy_lab($1,$2,$3,$4,$5,$6,false) result',[job.id,job.version,job.leaseToken,'error','LOT_SIZE_INVALID',{...lotProof(job,.10),lotSizeValid:false,entryEnabled:false}]);
  expect((await setLot(saved.id,null)).connection).toMatchObject({lotSize:null,status:'provisioning'});
+});
+
+it('publishes only observed real policy fields to the member and administrator, preserving another member privacy',async()=>{
+ const saved=await reserve('real'),job=(await poll()).jobs[0];
+ const heartbeat={...lotProof(job),riskPolicyVersion:1,realUsdRiskPolicy:true,accountCurrency:'USD',realCapitalReady:false,password:'must-stay-private'};
+ await report(job,'active',heartbeat);
+ let snapshot=await value('select get_galaxy_labs() result');
+ expect(snapshot.connection).toMatchObject({riskPolicyVersion:1,realUsdRiskPolicy:true,accountCurrency:'USD',realCapitalReady:false});
+ expect(JSON.stringify(snapshot)).not.toContain('must-stay-private');
+ await who(other);snapshot=await value('select get_galaxy_labs() result');expect(snapshot.connection).toBeNull();
+ expect(JSON.stringify(snapshot.slots)).not.toMatch(/realUsdRiskPolicy|accountCurrency/);
+ await who(admin);snapshot=await value('select get_galaxy_labs_admin() result');
+ expect(snapshot.adminConnections[0]).toMatchObject({id:saved.id,realUsdRiskPolicy:true,realCapitalReady:false});
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261204050000_galaxy_labs_real_risk.sql',import.meta.url),'utf8'));
+ expect((await value('select get_galaxy_labs_admin() result')).adminConnections[0].realUsdRiskPolicy).toBe(true);
 });

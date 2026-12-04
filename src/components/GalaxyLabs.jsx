@@ -4,6 +4,7 @@ import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import LabsCredentialCorrection from './LabsCredentialCorrection';
 import LabsLotSize from './LabsLotSize';
+import LabsRealRiskRules from './LabsRealRiskRules';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import { lockAppScroll } from '../services/lock-app-scroll';
@@ -120,6 +121,7 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
       <label htmlFor="gl-password">Contraseña de trading de MT5<span className="gl-password-input"><KeyRound size={16} /><input id="gl-password" name="password" ref={password} type={reveal ? 'text' : 'password'} autoComplete="off" maxLength={256} placeholder={`Contraseña de tu cuenta ${accountType}`} required disabled={!canConnect} /><button type="button" aria-label={reveal ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={reveal} onClick={() => setReveal(!reveal)} disabled={!canConnect}>{reveal ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><small>Usa la contraseña de trading de MT5, distinta de tu acceso a Deriv. La contraseña de inversor no permite operar.</small></label>
       <label className="gl-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!canConnect} required /><span>Autorizo al bot a realizar operaciones automáticas en mi <strong>cuenta {accountType}</strong> durante esta fase de laboratorio.</span></label>
       {accountType === 'real' && <label className="gl-consent gl-real-consent"><input name="realConsent" type="checkbox" checked={realConsent} onChange={(event) => setRealConsent(event.target.checked)} disabled={!canConnect} required /><span>Confirmo expresamente que esta es una <strong>cuenta real</strong> y autorizo operaciones con <strong>dinero real</strong>, con riesgo de pérdida de mis fondos.</span></label>}
+      {accountType === 'real' && <LabsRealRiskRules preview />}
       {unavailable && <p className="gl-availability-note" role="status">{unavailable}</p>}
       <button className="gl-primary-action" type="submit" disabled={!canConnect || !consent || (accountType === 'real' && !realConsent)}>{busy ? <><LoaderCircle size={17} className="gl-spin" />Enviando solicitud…</> : <>Conectar al laboratorio<ArrowRight size={17} /></>}</button>
     </form>
@@ -168,6 +170,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     <div className="gl-account-summary"><span><small>Cuenta {real ? 'real' : 'demo'} MT5</small><strong>{String(connection.login || '—')}</strong></span><ShieldCheck size={25} /></div>
     <div className="gl-fixed-settings"><span><b>{real ? 'DerivSVG-Server' : 'Deriv-Demo'}</b><small>Servidor</small></span><span><b>XAUUSD</b><small>Instrumento</small></span><span><b>M5</b><small>Temporalidad</small></span></div>
     <LabsCountdown connection={connection} now={now} stale={stale} />
+    <LabsRealRiskRules connection={connection} fresh={!stale && state.workerOnline && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000} />
     <LabsLotSize connection={connection} enabled={connection.desiredState !== 'disconnected' && (verified || !stale && state.workerOnline && connection.messageCode === 'LOT_SIZE_INVALID' && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000)} busy={busy} onSubmit={(payload) => onAction('setLotSize', payload)} />
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>

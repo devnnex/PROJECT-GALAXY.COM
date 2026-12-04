@@ -60,7 +60,19 @@ El script de despliegue mantiene un historial privado `galaxy_labs_migrations` y
 
 ## Operación
 
-### Lotaje por cuenta
+### Política de cuentas reales USD
+
+Para las cuentas **reales en USD**, el usuario confirmó una política de **US$40 de patrimonio mínimo antes de cada entrada** y **US$10 de pérdida estimada máxima entre entrada y stop**, expresada con la precisión monetaria del bróker. Reemplaza el límite porcentual original únicamente en real/USD. Una pérdida estimada de US$10 representa el 25% de US$40; comisiones, swaps, gaps y deslizamiento pueden aumentar la pérdida efectiva. Con US$49 y una pérdida de US$10 quedarían aproximadamente US$39 antes de costes, bloqueando la entrada siguiente hasta recuperar el mínimo.
+
+`LabsAcceptLot` obtiene margen y pérdida mediante [`OrderCalcMargin`](https://www.mql5.com/en/docs/trading/ordercalcmargin) y [`OrderCalcProfit`](https://www.mql5.com/en/docs/trading/ordercalcprofit) de esa cuenta. Conserva el límite original de uso de margen libre (50% por defecto), los volúmenes/pasos del símbolo, permisos, spread, señales, SL y trailing. El algoritmo sigue permitiendo una sola posición de XAUUSD. No fuerza una orden ni garantiza que el bróker acepte un capital determinado. Demo y reales en otra moneda conservan la función de riesgo original; no se interpretan importes de otras monedas como dólares.
+
+`RealRiskPolicy.mqh` contiene las condiciones verificables de modo/moneda, patrimonio, presupuesto de stop y margen. `test-real-risk.ps1` compila el mismo cuerpo en un adaptador CLR sin conectar cuentas ni enviar órdenes, y prueba 26 límites y valores inválidos. El pipeline de publicación ejecuta estas comprobaciones. MetaEditor valida además el wrapper MQL5 completo con la dependencia privada.
+
+El heartbeat confirma versión de la política, moneda y si se cumple el mínimo de capital. La interfaz presenta las reglas durante el alta real y dentro de la conexión, distingue confirmación reciente de reglas pendientes y señala el bloqueo por patrimonio menor de US$40. Los terminales reales protegidos del propietario no se activan ni se modifican mediante esta política comunitaria.
+
+El despliegue se limita a las conexiones reales existentes mediante el manifiesto privado `/var/lib/galaxy-labs/binary-release.json`, que vincula el SHA-256 del EX5 con `accountTypes: ["real"]`. Los demos ya conectados conservan su binario y no se pausan por esta entrega. El alcance solo aplica al hash indicado; una entrega posterior con otro hash sigue el despliegue general salvo que declare su propio manifiesto. Nuevas conexiones demo usan la misma estrategia y gestión originales, aunque reciban la plantilla nueva.
+
+### Control dinámico del lotaje
 
 El titular de cada conexión demo o real puede guardar un **lotaje solicitado** o dejar el campo vacío para conservar `LoteDeseado` y el cálculo original. El cambio afecta únicamente las próximas entradas de esa conexión. `ElegirLote` conserva sus validaciones de margen y riesgo y puede reducir el volumen; los stops y las posiciones existentes no cambian. El frontend admite coma decimal, muestra los límites que confirma el símbolo en MT5 y diferencia un valor guardado de uno confirmado por el bot.
 

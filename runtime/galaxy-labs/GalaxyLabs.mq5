@@ -1,4 +1,6 @@
 // Galaxy Labs community-only runtime. The original strategy is a private build dependency.
+bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
+bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -6,6 +8,7 @@
 #undef OnInit
 #undef OnTick
 #undef OnDeinit
+#include "RealRiskPolicy.mqh"
 
 input long LabsExpectedLogin=0;
 input int LabsAccountMode=0; // 0=demo, 2=real; server is fixed for each mode.
@@ -20,6 +23,28 @@ datetime labsAnalyticsBrokerSince=0;
 long labsAnalyticsVersion=0;
 double labsLotSize=0.0;
 bool labsLotSizeValid=true;
+
+bool LabsUsesRealUsdPolicy()
+{
+   return LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY));
+}
+
+bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
+{
+   if(!LabsUsesRealUsdPolicy()) return LoteAceptable(type,lots,price,stop);
+   double margin=0.0,resultAtStop=0.0;
+   if(!OrderCalcMargin(type,_Symbol,lots,price,margin) ||
+      !OrderCalcProfit(type,_Symbol,lots,price,stop,resultAtStop)) return false;
+   if(!MathIsValidNumber(margin) || !MathIsValidNumber(resultAtStop)) return false;
+   return LabsRealUsdRiskAllowed(AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_MARGIN_FREE),
+      margin,MathMax(0.0,-resultAtStop),(int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS),MargenLibreMaxPct);
+}
+
+bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
+{
+   // Recheck the chosen volume after the search, immediately before order submission.
+   return !LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop);
+}
 
 struct LabsMetrics
 {
@@ -326,6 +351,9 @@ void LabsHeartbeat()
       ",\"volumeMin\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),8)+
       ",\"volumeMax\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),8)+
       ",\"volumeStep\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8)+
+      ",\"riskPolicyVersion\":1,\"realUsdRiskPolicy\":"+LabsBool(LabsUsesRealUsdPolicy())+
+      ",\"accountCurrency\":\""+LabsJson(AccountInfoString(ACCOUNT_CURRENCY))+"\""+
+      ",\"realCapitalReady\":"+LabsBool(!LabsUsesRealUsdPolicy() || AccountInfoDouble(ACCOUNT_EQUITY)>=40.0)+
       ",\"positions\":"+IntegerToString(PositionsTotal())+
       ",\"orders\":"+IntegerToString(OrdersTotal())+"}";
    int file=FileOpen("galaxy-labs-heartbeat.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);
