@@ -60,6 +60,10 @@ El script de despliegue mantiene un historial privado `galaxy_labs_migrations` y
 
 ## Operación
 
+Los cupos publican su posición física y un estado anónimo; únicamente Elkin puede abrir sus detalles con nombre, correo, cuenta, tipo, temporizador y desconexión. El robot con engranaje y punto verde refleja actividad confirmada, con prueba reciente y controlador conectado. Un cupo reservado o fallido no se presenta como activo. El selector de Analytics muestra solo el nombre; los datos de cuenta permanecen en su contexto de detalle.
+
+Un rechazo explícito del bróker (`INVALID ACCOUNT`, contraseña o login inválido) se clasifica como `AUTH_FAILED`, sin exponer el diario de MT5. El titular puede usar **Revalidar acceso** para corregir su contraseña de trading únicamente cuando la conexión nunca tuvo confirmación ni entradas habilitadas. La corrección conserva identidad y cupo, exige consentimiento (adicional para real), cifra el secreto, aumenta versión/revisión e invalida el lease anterior. El runtime vuelve a comprobar sus propios registros antes de limpiar exclusivamente ese entorno fallido; si alguna vez observó actividad, rechaza el reinicio con `CREDENTIALS_LOCKED`. No se corrigen números de cuenta, modos o servidores mediante este formulario: corresponde desconectar y registrar la cuenta correcta. No se garantiza conexión con credenciales rechazadas por Deriv.
+
 ```sh
 sudo systemctl status galaxy-labs-worker.service
 sudo journalctl -u galaxy-labs-worker.service -n 30 --no-pager

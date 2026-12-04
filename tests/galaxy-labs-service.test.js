@@ -5,6 +5,29 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('retains physical slot positions while stripping unrelated identities and rejecting inconsistent maps', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
+  const data = { ...ready(), occupied: 1, available: 1, slots: [{ slot: 2, status: 'active', email: 'private@example.invalid' }, { slot: 1, status: 'available' }] };
+  backend.invoke.mockResolvedValue({ data });
+  expect((await galaxyLabs.status()).slots).toEqual([{ slot: 1, status: 'available' }, { slot: 2, status: 'active' }]);
+  backend.invoke.mockResolvedValue({ data: { ...data, workerOnline: false } });
+  expect((await galaxyLabs.status()).slots[1].status).toBe('reconnecting');
+  for (const slots of [[{ slot: 1, status: 'available' }, { slot: 1, status: 'active' }], [{ slot: 1, status: 'available' }, { slot: 2, status: 'available' }]]) {
+    backend.invoke.mockResolvedValue({ data: { ...data, slots } });
+    await expect(galaxyLabs.status()).rejects.toThrow('No pudimos');
+  }
+});
+
+it('submits a credential correction for one connection with explicit consent and no identity changes', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
+  backend.invoke.mockResolvedValue({ data: ready() });
+  await galaxyLabs.updateCredentials('connection-a', { password: 'fixture-secret', consent: true, realConsent: true, login: 'ignored' });
+  expect(backend.invoke.mock.calls[0][1].body).toEqual({ action: 'update-credentials', connectionId: 'connection-a', password: 'fixture-secret', consent: true, realConsent: true });
+  await expect(galaxyLabs.updateCredentials('connection-a', { password: 'fixture-secret', consent: false })).rejects.toThrow('Autoriza');
+  await expect(galaxyLabs.updateCredentials('connection-a', { password: 'ñ'.repeat(129), consent: true })).rejects.toThrow('Revisa');
+  expect(backend.invoke).toHaveBeenCalledTimes(1);
+});
+
 it('accepts server capacity up to seven while preserving two-slot responses during deployment', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
   for (const [capacity, occupied, available] of [[2, 1, 1], [7, 2, 5], [7, 7, 0]]) {

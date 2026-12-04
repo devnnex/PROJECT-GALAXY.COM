@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
 
 const safeErrors = {
+  CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. Solicita asistencia al administrador antes de modificar su acceso.',
   REAL_CONSENT_REQUIRED: 'Confirma expresamente que autorizas operaciones con dinero real.',
   INVALID_ACCOUNT_TYPE: 'Selecciona una cuenta demo o real.',
   ACCOUNT_EXPIRED: 'El tiempo de esta cuenta terminó. Solicita al administrador una nueva duración.',
@@ -66,12 +67,12 @@ async function request(action, payload = {}) {
       if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !hasLabsCapacity(data) || data.adminConnections.length !== data.occupied
         || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
       return { canAdmin: true, capacity: data.capacity, occupied: data.occupied, available: data.available, serverNow: data.serverNow,
-        receivedAt: Date.now(), workerOnline: data.workerOnline, adminConnections: data.adminConnections.map(publicConnection) };
+        receivedAt: Date.now(), workerOnline: data.workerOnline, slots: publicSlots(data), adminConnections: data.adminConnections.map(publicConnection) };
     }
     if (!hasLabsCapacity(data)
       || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
     return { capacity: data.capacity, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
-      canAdmin: data.canAdmin === true, serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
+      canAdmin: data.canAdmin === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
     if (Object.values(safeErrors).includes(error?.message)) throw error;
     throw new Error(fallback);
@@ -82,7 +83,23 @@ async function request(action, payload = {}) {
 
 // Keep credentials and unexpected backend fields out of every view model.
 function publicConnection(connection) {
-  return Object.fromEntries(['id', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+  if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
+  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+}
+
+function publicSlots(data) {
+  // Legacy responses remain usable, but cannot assert any per-slot identity/state.
+  if (data.slots === undefined) return null;
+  if (!Array.isArray(data.slots) || data.slots.length !== data.capacity) throw new Error(fallback);
+  const states = new Set(['available', 'pending', 'provisioning', 'active', 'paused', 'disconnecting', 'error', 'reconnecting']);
+  const seen = new Set();
+  const slots = data.slots.map((row) => {
+    if (!row || !Number.isInteger(row.slot) || row.slot < 1 || row.slot > data.capacity || seen.has(row.slot) || !states.has(row.status)) throw new Error(fallback);
+    seen.add(row.slot);
+    return { slot: row.slot, status: !data.workerOnline && ['active', 'paused'].includes(row.status) ? 'reconnecting' : row.status };
+  }).sort((a, b) => a.slot - b.slot);
+  if (slots.filter((row) => row.status !== 'available').length !== data.occupied) throw new Error(fallback);
+  return slots;
 }
 
 export const LABS_ADMIN_EMAIL = 'elkin56ty@gmail.com';
@@ -107,6 +124,11 @@ export const galaxyLabs = {
     if (!['demo', 'real'].includes(accountType)) return Promise.reject(new Error(safeErrors.INVALID_ACCOUNT_TYPE));
     if (accountType === 'real' && realConsent !== true) return Promise.reject(new Error(safeErrors.REAL_CONSENT_REQUIRED));
     return request('connect', { login: account, password, consent: true, accountType, realConsent: accountType === 'real' && realConsent === true });
+  },
+  updateCredentials(connectionId, { password, consent, realConsent = false }) {
+    if (typeof connectionId !== 'string' || !connectionId || typeof password !== 'string' || !password || new TextEncoder().encode(password).length > 256 || /[\u0000-\u001f\u007f]/.test(password)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
+    if (consent !== true) return Promise.reject(new Error(safeErrors.CONSENT_REQUIRED));
+    return request('update-credentials', { connectionId, password, consent: true, realConsent: realConsent === true });
   },
   pause: (connectionId) => request('pause', { connectionId }),
   resume: (connectionId) => request('resume', { connectionId }),
@@ -154,5 +176,6 @@ export function labsConnectionState(state, now = Date.now()) {
   if (connection.messageCode === 'RESOURCE_BUSY' && ['pending', 'provisioning'].includes(key)) {
     return { key: 'provisioning', label: 'Esperando recursos del servidor', detail: 'Tu cupo sigue reservado. El servidor prepara las cuentas de forma gradual para cuidar las conexiones que ya están funcionando. Aún no damos por operativo tu bot.', tone: 'pending' };
   }
+  if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'MT5 no aceptó el acceso', detail: 'Revisa el número de cuenta, su servidor y la contraseña de trading. Puedes corregir el acceso desde aquí.' };
   return { key, ...states[key] };
 }

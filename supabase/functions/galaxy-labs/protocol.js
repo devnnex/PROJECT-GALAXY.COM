@@ -1,7 +1,7 @@
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const workerStatuses=new Set(['provisioning','active','paused','error','reconnecting','disconnected']);
-const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','ACCOUNT_TYPE_MISMATCH','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING','RESOURCE_BUSY']);
-export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQUEST','INVALID_LOGIN','INVALID_PASSWORD','CONSENT_REQUIRED','REAL_CONSENT_REQUIRED','ACCOUNT_EXPIRED','CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','WORKER_OFFLINE','CONNECTION_NOT_FOUND','INVALID_STATE','RATE_LIMITED','SERVICE_UNAVAILABLE']);
+const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','ACCOUNT_TYPE_MISMATCH','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING','RESOURCE_BUSY','CREDENTIALS_LOCKED']);
+export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQUEST','INVALID_LOGIN','INVALID_PASSWORD','CONSENT_REQUIRED','REAL_CONSENT_REQUIRED','ACCOUNT_EXPIRED','CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','WORKER_OFFLINE','CONNECTION_NOT_FOUND','INVALID_STATE','RATE_LIMITED','SERVICE_UNAVAILABLE','CREDENTIALS_LOCKED']);
 const fail=(code)=>{throw new Error(code);};
 
 export function validateMemberInput(input){
@@ -17,6 +17,13 @@ export function validateMemberInput(input){
   if(action==='admin-disconnect')return {action,connectionId:input.connectionId};
   if(input.durationSeconds!==null&&(!Number.isSafeInteger(input.durationSeconds)||input.durationSeconds<1||input.durationSeconds>2592000))fail('INVALID_REQUEST');
   return {action,connectionId:input.connectionId,durationSeconds:input.durationSeconds};
+ }
+ if(action==='update-credentials'){
+  if(!uuid.test(input.connectionId||''))fail('INVALID_REQUEST');
+  if(['login','accountType','server','symbol','timeframe'].some(key=>input[key]!==undefined))fail('INVALID_REQUEST');
+  if(typeof input.password!=='string'||!input.password||new TextEncoder().encode(input.password).byteLength>256||/[\u0000-\u001f\u007f]/.test(input.password))fail('INVALID_PASSWORD');
+  if(input.consent!==true)fail('CONSENT_REQUIRED');
+  return {action,connectionId:input.connectionId,password:input.password,realConsent:input.realConsent===true};
  }
  if(action==='connect'){
   const login=typeof input.login==='string'?input.login.trim():'';

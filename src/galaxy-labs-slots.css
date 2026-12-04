@@ -1,0 +1,59 @@
+.gl-server-slots .gl-server-slot{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:130px;min-width:0;padding:17px 7px 13px;overflow:hidden;background:linear-gradient(145deg,#1b1b2a,#15131f);border:1px solid #9391b529;border-radius:12px;color:#a5a5bc;font:inherit;isolation:isolate}
+.gl-server-slots.gl-slots-expanded .gl-server-slot{min-height:137px;padding-top:20px;gap:5px}
+.gl-server-slot.is-inspectable{cursor:pointer;transition:border-color .2s,background .2s,box-shadow .2s,transform .2s}
+.gl-server-slot.is-inspectable:hover{background:linear-gradient(145deg,#2a263b,#1c1a29);border-color:#b9a5e18c;box-shadow:0 5px 20px #06040f4d}
+.gl-server-slot.is-inspectable:focus-visible{outline:2px solid #bce9ef;outline-offset:3px}
+.gl-server-slot .gl-slot-number{position:absolute;top:9px;left:10px;color:#8d879f;font-size:8px;letter-spacing:.1em}
+.gl-server-slot .gl-slot-bot{position:relative;display:block;width:43px;height:38px;flex:none;color:#a49ab8}
+.gl-server-slot .gl-slot-bot-face{width:35px;height:35px;display:block}
+.gl-server-slot .gl-slot-bot-gear{position:absolute;right:-1px;bottom:0;width:20px;height:20px;padding:2px;background:#1c1a2a;border-radius:50%;transform-origin:center}
+.gl-slot-bot.is-powered .gl-slot-bot-gear{animation:gl-server-gear 7s linear infinite}
+.gl-server-slot .gl-slot-schedule{font:700 12px 'DM Sans',sans-serif!important;letter-spacing:.08em;color:#c6bfd8;line-height:1.4}
+.gl-server-slot .gl-slot-health{display:flex;align-items:center;justify-content:center;gap:5px;font-size:8px!important;line-height:1.4;text-align:center;color:#a39aaf}
+.gl-server-slot .gl-slot-health i{display:block;flex:none;width:4px;height:4px;border-radius:50%;background:currentColor}
+.gl-server-slot .gl-slot-occupancy{font-size:7px!important;line-height:1.4;color:#82798e;text-align:center}
+.gl-server-slot .gl-slot-open{display:flex;align-items:center;gap:4px;font-size:7px!important;line-height:1.4;color:#cab5e9;margin-top:3px}
+.gl-server-slot.state-active{border-color:#8dffb54d;background:radial-gradient(ellipse at 50% 0,#6cffad12,transparent 68%),linear-gradient(145deg,#18251f,#141b1b)}
+.gl-server-slot.state-active .gl-slot-bot,.gl-server-slot.state-active .gl-slot-health{color:#9bffb8}
+.gl-server-slot.state-active .gl-slot-schedule{color:#d5ffe3}
+.gl-server-slot.state-active .gl-slot-health i{box-shadow:0 0 7px #7effa8,0 0 15px #7effa873}
+.gl-server-slot.state-active .gl-slot-bot-gear{background:#192a22;filter:drop-shadow(0 0 4px #75ffa332)}
+.gl-server-slot.state-available{border-color:#83cbd62b;background:linear-gradient(145deg,#19212b,#141a22)}
+.gl-server-slot.state-available .gl-slot-bot,.gl-server-slot.state-available .gl-slot-health{color:#9dcad4}
+.gl-server-slot.state-provisioning .gl-slot-health,.gl-server-slot.state-pending .gl-slot-health,.gl-server-slot.state-reconnecting .gl-slot-health,.gl-server-slot.state-disconnecting .gl-slot-health,.gl-server-slot.state-pausing .gl-slot-health,.gl-server-slot.state-expiry-pending .gl-slot-health{color:#e5c38e}
+.gl-server-slot.state-error{border-color:#e99ab23b;background:linear-gradient(145deg,#2a1d2b,#1a1621)}
+.gl-server-slot.state-error .gl-slot-bot,.gl-server-slot.state-error .gl-slot-health{color:#edafc2}
+.gl-server-slot.state-paused .gl-slot-health{color:#bfadd9}
+.gl-slot-overlay{position:fixed;inset:0;z-index:2100;display:flex;align-items:center;justify-content:center;padding:25px;background:#080612b8;backdrop-filter:blur(13px);-webkit-backdrop-filter:blur(13px);animation:gl-slot-overlay-in .2s ease-out}
+.gl-slot-dialog{width:min(100%,610px);max-height:calc(100dvh - 50px);overflow:auto;overscroll-behavior:contain;border:1px solid #c5a5e647;border-radius:23px;padding:26px;background:radial-gradient(ellipse at 100% 0,#64447925,transparent 50%),linear-gradient(145deg,#20182d,#11131e);box-shadow:0 30px 100px #0009,inset 0 1px #f4dcff0a;color:#e9e0f7;font-family:'DM Sans',sans-serif;scrollbar-width:thin;scrollbar-color:#78618d #1b1527;animation:gl-slot-dialog-in .3s cubic-bezier(.16,1,.3,1)}
+.gl-slot-dialog:focus{outline:none}
+.gl-slot-dialog-header{display:flex;align-items:center;gap:14px}
+.gl-slot-dialog-header>div{min-width:0;flex:1}
+.gl-slot-dialog-header .gl-card-eyebrow{font-size:8px;line-height:1.7;letter-spacing:.1em}
+.gl-slot-dialog h2{margin:7px 0 0;font:600 26px/1.2 'Manrope',sans-serif;letter-spacing:-.04em}
+.gl-slot-detail-bot{display:grid;place-items:center;flex:none;width:51px;height:51px;border:1px solid #c2a5e62e;background:#bda0dd0b;border-radius:15px;color:#c3a4e6}
+.gl-slot-detail-bot>.gl-slot-bot{position:relative;display:block;width:32px;height:32px}
+.gl-slot-detail-bot .gl-slot-bot-face{width:29px;height:29px}
+.gl-slot-detail-bot .gl-slot-bot-gear{position:absolute;width:17px;height:17px;right:-2px;bottom:-1px;padding:2px;background:#272032;border-radius:50%}
+.gl-slot-detail-bot.active{color:#a4ffc0;border-color:#a4ffc040;background:#9cffb90b}
+.gl-slot-close{display:grid;place-items:center;flex:none;width:33px;height:33px;border:1px solid #c2a5df22;background:#c2a5df08;color:#bca8cf;border-radius:10px;cursor:pointer}
+.gl-slot-close:hover:not(:disabled){background:#c2a5df18}
+.gl-slot-dialog>p{font-size:11px;line-height:1.8;color:#a89ab9;margin:17px 0 19px}
+.gl-slot-owner-details{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px;margin:0;padding:20px;border:1px solid #b398cb24;border-radius:13px;background:#120f1b57}
+.gl-slot-owner-details>div{min-width:0}
+.gl-slot-owner-details dt{font-size:9px;color:#a092af;margin:0 0 6px}
+.gl-slot-owner-details dd{font-size:12px;line-height:1.6;color:#e8dff4;margin:0;overflow-wrap:anywhere}
+.gl-slot-owner-details .gl-slot-detail-email,.gl-slot-owner-details .gl-slot-detail-server{grid-column:1/-1}
+.gl-slot-detail-status{padding:19px 0 17px}
+.gl-slot-detail-status>p{font-size:10px;color:#ac9dbb;line-height:1.8;margin:10px 0 0}
+.gl-slot-dialog>.gl-admin-account{padding:0;border:0;background:transparent;box-shadow:none}
+.gl-slot-dialog .gl-admin-account-actions{gap:10px;flex-wrap:wrap}
+.gl-slot-dialog .gl-admin-account-actions button{font-size:11px}
+.gl-slot-dialog :is(button,input):focus-visible{outline:2px solid #a3e2eb;outline-offset:3px}
+.gl-slot-dialog button:disabled{cursor:default;opacity:.45}
+@keyframes gl-server-gear{to{transform:rotate(360deg)}}
+@keyframes gl-slot-dialog-in{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes gl-slot-overlay-in{from{opacity:0}to{opacity:1}}
+@media(max-width:580px){.gl-slot-overlay{padding:13px}.gl-slot-dialog{max-height:calc(100dvh - 26px);padding:21px 17px;border-radius:18px}.gl-slot-dialog-header{gap:10px}.gl-slot-dialog h2{font-size:22px}.gl-slot-dialog-header .gl-card-eyebrow{font-size:7px}.gl-slot-detail-bot{width:42px;height:45px;border-radius:12px}.gl-slot-owner-details{padding:17px 14px;gap:14px 15px}.gl-slot-owner-details dd{font-size:11px}.gl-slot-dialog .gl-admin-duration>div{gap:7px}.gl-slot-dialog .gl-admin-account-actions{flex-direction:column;align-items:flex-start;gap:0}.gl-server-slots.gl-slots-expanded .gl-server-slot{min-height:131px;padding-left:4px;padding-right:4px}.gl-server-slot .gl-slot-health{font-size:7px!important}.gl-server-slot .gl-slot-occupancy{font-size:6px!important}}
+@media(prefers-reduced-motion:reduce){.gl-slot-overlay,.gl-slot-dialog,.gl-server-slot,.gl-slot-bot *{animation:none!important;transition:none!important}}
+@media(prefers-reduced-transparency:reduce){.gl-slot-overlay{backdrop-filter:none;-webkit-backdrop-filter:none;background:#090713ed}}

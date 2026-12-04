@@ -89,6 +89,59 @@ class WorkerTests(unittest.TestCase):
         os.utime(file,(1000,1000))
         return file,source
 
+    def test_failed_unobserved_account_can_apply_new_credential_revision(self):
+        self.runtime.process(self.job)
+        self.run.reset_mock()
+        revised=dict(self.job,version=2,credentialsRevision=2,encryptedPassword='new-cipher')
+        self.assertEqual(self.runtime.process(revised)['status'],'provisioning')
+        calls=[call.args[0] for call in self.run.call_args_list]
+        self.assertEqual(calls,[['systemctl','stop','galaxy-labs-terminal@1.service'],
+            ['/usr/local/libexec/galaxy-labs-reset','1'],['systemctl','start','galaxy-labs-terminal@1.service']])
+        saved=worker.read_json(self.runtime.state_path(1))
+        self.assertEqual(saved['credentialsRevision'],2)
+        self.assertFalse(saved['entriesEverEnabled'])
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'2,0,1060\n')
+        self.run.reset_mock()
+        self.runtime.process(revised)
+        self.assertFalse(any(call.args[0][0]=='/usr/local/libexec/galaxy-labs-reset' for call in self.run.call_args_list))
+
+    def test_credentials_never_reset_observed_enabled_or_heartbeat_bearing_runtime(self):
+        for evidence in ('heartbeatSeen','entriesEverEnabled','file'):
+            with self.subTest(evidence=evidence):
+                self.runtime.initialize(self.job)
+                state=worker.read_json(self.runtime.state_path(1))
+                if evidence=='file': self.beat(positions=1)
+                else:
+                    state[evidence]=True
+                    self.runtime.save(1,state)
+                self.run.reset_mock()
+                with self.assertRaisesRegex(worker.Rejected,'CREDENTIALS_LOCKED'):
+                    self.runtime.process(dict(self.job,version=2,credentialsRevision=2))
+                self.run.assert_not_called()
+
+    def test_credential_revision_is_validated_and_cannot_go_backwards(self):
+        for revision in (0,-1,True,'2',2147483648):
+            with self.subTest(revision=revision),self.assertRaises(worker.Rejected):
+                worker.validate_job(dict(self.job,credentialsRevision=revision))
+        self.runtime.process(dict(self.job,credentialsRevision=2))
+        self.run.reset_mock()
+        with self.assertRaisesRegex(worker.Rejected,'IDENTITY_MISMATCH'):
+            self.runtime.process(dict(self.job,version=2,credentialsRevision=1))
+        self.run.assert_not_called()
+
+    def test_resource_wait_after_secret_reset_does_not_repeat_reset(self):
+        self.runtime.process(self.job)
+        self.runtime.startup_admission=lambda:False
+        revised=dict(self.job,version=2,credentialsRevision=2)
+        self.assertEqual(self.runtime.process(revised)['messageCode'],'RESOURCE_BUSY')
+        self.run.reset_mock()
+        self.assertEqual(self.runtime.process(revised)['messageCode'],'RESOURCE_BUSY')
+        self.run.assert_not_called()
+        self.runtime.startup_admission=lambda:True
+        self.assertEqual(self.runtime.process(revised)['status'],'provisioning')
+        self.assertEqual(worker.read_json(self.runtime.state_path(1))['credentialsRevision'],2)
+
     def test_analytics_cutoff_is_bound_to_creation_and_kept_private_in_preset(self):
         self.runtime.process(self.job)
         preset=self.root/'slots/slot-1/terminal/MQL5/Presets/galaxy-labs.set'
@@ -416,6 +469,80 @@ class WorkerTests(unittest.TestCase):
         for key in ('login','server','mode','period','symbol','commandVersion','positions','orders'):
             self.assertIn(key,heartbeat)
         self.assertEqual(heartbeat['commandVersion'],2)
+
+    def startup_journal(self,lines,encoding='utf-16'):
+        import os
+        folder=self.root/'slots/slot-1/terminal/logs'
+        folder.mkdir(parents=True,exist_ok=True)
+        path=folder/'19700101.log'
+        path.write_text('\n'.join(lines)+'\n',encoding=encoding)
+        os.utime(path,(1010,1010))
+        return path
+
+    def test_current_broker_invalid_account_is_reported_precisely_without_echoing_the_journal(self):
+        self.runtime.process(self.job)
+        self.startup_journal(["CS\t0\t00:16:40.000\tNetwork\t'1234567': authorization on Deriv-Demo failed (Invalid account) private-password"])
+        report=self.runtime.process(self.job)
+        self.assertEqual(report['status'],'error')
+        self.assertEqual(report['messageCode'],'AUTH_FAILED')
+        self.assertNotIn('private-password',json.dumps(report))
+        self.assertNotIn('Invalid account',json.dumps(report))
+        self.assertEqual((self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv').read_text(),'1,0,1060\n')
+        self.assertFalse(json.loads((self.root/'state/slot-1.json').read_text())['entriesEverEnabled'])
+
+    def test_authorization_classification_ignores_old_other_account_other_server_and_transport_errors(self):
+        self.runtime.process(self.job)
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        for line in [
+            "00:16:39.999 '1234567': authorization on Deriv-Demo failed (Invalid account)",
+            "00:16:40.000 '12345678': authorization on Deriv-Demo failed (Invalid account)",
+            "00:16:40.000 '1234567': authorization on DerivSVG-Server failed (Invalid account)",
+            "00:16:40.000 '1234567': authorization on Deriv-Demo.evil failed (Invalid account)",
+            "00:16:40.000 '1234567': authorization on Deriv-Demo failed (Connection timeout)",
+            "00:16:40.000 '1234567': connection on Deriv-Demo lost",
+        ]:
+            with self.subTest(line=line):
+                self.startup_journal([line])
+                self.assertIsNone(self.runtime.startup_error(self.job,state))
+
+    def test_later_authorization_success_clears_the_failed_access_diagnosis(self):
+        self.runtime.process(self.job)
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        self.runtime.clock=lambda:1002
+        failure="00:16:40.000 '1234567': authorization on Deriv-Demo failed (Invalid account)"
+        success="00:16:41.000 '1234567': authorized on Deriv-Demo through Access Server"
+        self.startup_journal([failure,success],encoding='utf-8')
+        self.assertIsNone(self.runtime.startup_error(self.job,state))
+        self.startup_journal([success,"00:16:42.000 '1234567': authorization on Deriv-Demo failed (Invalid password)"])
+        self.assertEqual(self.runtime.startup_error(self.job,state),'AUTH_FAILED')
+        self.assertIsNone(self.runtime.startup_error(self.job,{**state,'startedAt':1003}))
+
+    def test_log_diagnosis_does_not_follow_a_symlink_or_escape_the_slot(self):
+        self.runtime.process(self.job)
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        outside=self.root/'outside-journal'
+        outside.mkdir()
+        target=outside/'19700101.log'
+        target.write_text("00:16:40.000 '1234567': authorization on Deriv-Demo failed (Invalid account)\n")
+        logs=self.root/'slots/slot-1/terminal/logs'
+        logs.symlink_to(outside,target_is_directory=True)
+        self.assertIsNone(self.runtime.startup_error(self.job,state))
+        logs.unlink();logs.mkdir();(logs/'19700101.log').symlink_to(target)
+        self.assertIsNone(self.runtime.startup_error(self.job,state))
+
+    def test_log_reader_is_bounded_and_keeps_newest_complete_utf16_events(self):
+        self.runtime.process(self.job)
+        state=json.loads((self.root/'state/slot-1.json').read_text())
+        self.startup_journal(['irrelevant line '*20]*1200+["00:16:40.000 '1234567': authorization on Deriv-Demo failed (Invalid account)"])
+        self.assertEqual(self.runtime.startup_error(self.job,state),'AUTH_FAILED')
+
+    def test_an_observed_connection_with_missing_heartbeat_is_not_mislabelled_as_failed_initial_access(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True)
+        self.runtime.process(self.job)
+        (self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').unlink()
+        self.startup_journal(["00:16:40.000 '1234567': authorization on Deriv-Demo failed (Invalid account)"])
+        self.assertEqual(self.runtime.process(self.job)['messageCode'],'CONNECTION_LOST')
 
     def test_rsa_wire_format_decrypts_unicode_and_does_not_leak_invalid_ciphertext(self):
         import base64

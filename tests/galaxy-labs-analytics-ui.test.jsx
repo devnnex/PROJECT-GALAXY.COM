@@ -63,7 +63,10 @@ describe('private Galaxy Labs Analytics', () => {
     const html = view({ data: { ...data, accounts: [{ ...account, disconnectedAt: '2026-12-03T11:00:00Z', metrics: { ...metrics, excludedMixedPositions: 2 }, activityTruncated: true, eventsTruncated: true }] } });
     expect(html).toContain('Conexión finalizada');
     expect(html).toContain('Última lectura');
-    expect(html).toContain('Alta');
+    const options = html.match(/<option[^>]*>(.*?)<\/option>/g);
+    expect(options).toHaveLength(1);
+    expect(options[0]).toContain('>Fixture Member</option>');
+    expect(options[0]).not.toMatch(/Demo|1234567|Alta|Finalizada|fixture@example/);
     expect(html).toContain('2 posiciones con actividad mezclada');
     expect(html).toContain('Calendario parcial');
     expect(html).toContain('200 eventos más recientes');

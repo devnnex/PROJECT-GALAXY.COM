@@ -79,6 +79,8 @@ def validate_job(job):
         raise Rejected('WORKER_ERROR')
     if type(job.get('version')) is not int or not 1<=job['version']<=9007199254740991:
         raise Rejected('WORKER_ERROR')
+    if type(job.get('credentialsRevision',1)) is not int or not 1<=job.get('credentialsRevision',1)<=2147483647:
+        raise Rejected('WORKER_ERROR')
     if job['desiredState']!='disconnected' and not isinstance(job.get('encryptedPassword'),str):
         raise Rejected('AUTH_FAILED')
     return job
@@ -218,6 +220,50 @@ class Runtime:
         if any(heartbeat.get(name) is not True for name in FLAGS[2:]): return 'TRADING_NOT_ALLOWED'
         return None
 
+    def startup_error(self,job,state):
+        """Classify a proven broker rejection without returning or logging journal text."""
+        started=state.get('startedAt')
+        if (state.get('id')!=job.get('id') or type(started) not in (int,float)
+                or not math.isfinite(started) or started<0):
+            return None
+        folder,_=self.paths(job['slot'])
+        logs=folder/'terminal/logs'
+        terminal=folder/'terminal'
+        if terminal.is_symlink() or logs.is_symlink() or logs.resolve()!=terminal.resolve()/'logs': return None
+        latest=None
+        try:
+            candidates=sorted(path for path in logs.glob('*.log')
+                              if re.fullmatch(r'\d{8}\.log',path.name))[-2:]
+            login=re.compile(r'(?<!\d)'+re.escape(job['login'])+r'(?!\d)')
+            server=re.compile(r'(?<![A-Za-z0-9_.-])'+re.escape(job['server'])+r'(?![A-Za-z0-9_.-])')
+            for path in candidates:
+                if path.is_symlink() or path.resolve().parent!=logs.resolve() or path.stat().st_mtime<started: continue
+                with path.open('rb') as stream:
+                    marker=stream.read(2)
+                    stream.seek(0,os.SEEK_END)
+                    offset=max(0,stream.tell()-131072)
+                    stream.seek(offset)
+                    raw=stream.read(131072)
+                encoding='utf-16-le' if marker==b'\xff\xfe' else 'utf-16-be' if marker==b'\xfe\xff' else 'utf-8-sig'
+                lines=raw.decode(encoding,errors='replace').splitlines()
+                if offset: lines=lines[1:]
+                for line in lines:
+                    if not login.search(line) or not server.search(line): continue
+                    stamp=re.search(r'\b(\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)\b',line)
+                    if stamp is None: continue
+                    pattern='%Y%m%d %H:%M:%S.%f' if '.' in stamp.group(1) else '%Y%m%d %H:%M:%S'
+                    try: observed=datetime.strptime(path.stem+' '+stamp.group(1),pattern).replace(tzinfo=timezone.utc).timestamp()
+                    except ValueError: continue
+                    if not started<=observed<=self.clock()+10: continue
+                    rejected=(re.search(r'authorization\b.*\bfailed\b',line,re.I) is not None and
+                              re.search(r'\binvalid (?:account|password|login)\b|\bwrong password\b',line,re.I) is not None)
+                    authorized=re.search(r'\bauthorized on\b|\bauthorization\b.*\bsuccessful\b',line,re.I) is not None
+                    if (rejected or authorized) and (latest is None or observed>=latest[0]):
+                        latest=(observed,'AUTH_FAILED' if rejected else None)
+        except (OSError,ValueError,KeyError,TypeError,OverflowError):
+            return None
+        return latest[1] if latest else None
+
     def analytics(self,job,heartbeat,require_flat=False):
         """Read only a recent snapshot bound to this connection and its current proof."""
         if not heartbeat or self.heartbeat_error(job,heartbeat) or heartbeat.get('commandVersion')!=job['version']:
@@ -285,7 +331,7 @@ class Runtime:
         (folder/'terminal').mkdir(parents=True,exist_ok=True,mode=0o700)
         state=dict(id=job['id'],login=job['login'],version=job['version'],entriesEverEnabled=False,
                    accountType=job['accountType'],server=job['server'],
-                   createdAt=job['createdAt'],
+                   createdAt=job['createdAt'],credentialsRevision=job.get('credentialsRevision',1),
                    desiredState=job['desiredState'],started=False,removed=False,startedAt=self.clock())
         self.save(job['slot'],state)
         files.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -397,6 +443,23 @@ class Runtime:
                 return self.report(job,'disconnected','REMOVAL_PENDING',self.removed_heartbeat(job),credentialsRemoved=True)
             if state.get('teardownAuthorizedVersion') and job['desiredState']!='disconnected':
                 raise Rejected('REMOVAL_PENDING')
+            revision=job.get('credentialsRevision',1)
+            if revision<state.get('credentialsRevision',1): raise Rejected('IDENTITY_MISMATCH')
+            if revision>state.get('credentialsRevision',1) and job['desiredState']!='disconnected':
+                _,files=self.paths(job['slot'])
+                if (state.get('entriesEverEnabled') or state.get('heartbeatSeen') or
+                        (files/'galaxy-labs-heartbeat.json').exists() or
+                        (files/'galaxy-labs-heartbeat.json').is_symlink()):
+                    # A database revision never authorizes destroying observed activity.
+                    raise Rejected('CREDENTIALS_LOCKED')
+                if state.get('credentialsResetRevision')!=revision:
+                    self.command(job,False)
+                    self.runner(['systemctl','stop',f"galaxy-labs-terminal@{job['slot']}.service"])
+                    self.runner(['/usr/local/libexec/galaxy-labs-reset',str(job['slot'])])
+                    state['credentialsResetRevision']=revision
+                    state['version']=job['version']
+                    self.save(job['slot'],state)
+                return self.start_when_ready(job)
             state.update(version=job['version'],desiredState=job['desiredState'])
             self.save(job['slot'],state)
         if state is None:
@@ -435,6 +498,9 @@ class Runtime:
             return self.start_when_ready(job)
         if heartbeat is None:
             self.command(job,False)
+            if not state.get('heartbeatSeen'):
+                problem=self.startup_error(job,state)
+                if problem: return self.report(job,'error',problem)
             elapsed=self.clock()-state.get('startedAt',self.clock())
             starting=elapsed<90 and not state.get('heartbeatSeen')
             if elapsed>=120 and not state.get('heartbeatSeen'):

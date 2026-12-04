@@ -9,11 +9,11 @@ const form = (state, extra = {}) => renderToStaticMarkup(<LabsConnectForm state=
 const panel = (state, extra = {}) => renderToStaticMarkup(<LabsAccountPanel state={state} loading={false} stale={false} busy={false} {...extra} />);
 
 it('renders the server seven-slot capacity with five free places and anonymous occupancy cards', () => {
-  const html = renderToStaticMarkup(<LabsCapacity state={{ ...ready, capacity: 7, occupied: 2, available: 5 }} />);
+  const html = renderToStaticMarkup(<LabsCapacity state={{ ...ready, capacity: 7, occupied: 2, available: 5, slots: Array.from({ length: 7 }, (_, index) => ({ slot: index + 1, status: index < 2 ? 'pending' : 'available' })) }} />);
   expect(html).toContain('2 de 7');
   expect(html).toContain('5 cupos disponibles');
-  expect(html.match(/class="gl-slot occupied"/g)).toHaveLength(2);
-  expect(html.match(/class="gl-slot available"/g)).toHaveLength(5);
+  expect(html.match(/class="gl-slot gl-server-slot occupied /g)).toHaveLength(2);
+  expect(html.match(/class="gl-slot gl-server-slot available /g)).toHaveLength(5);
   expect(html).toContain('gl-slots-expanded');
   expect(html).not.toContain('Solo dos');
   expect(html).not.toContain('de 2');
@@ -120,10 +120,10 @@ it('does not promise entries have stopped before an asynchronous disconnect is a
 });
 
 it('does not reveal another member identity through the two capacity slots', () => {
-  const html = renderToStaticMarkup(<LabsCapacity state={{ ...ready, occupied: 1, available: 1 }} />);
+  const html = renderToStaticMarkup(<LabsCapacity state={{ ...ready, occupied: 1, available: 1, slots: [{ slot: 1, status: 'pending' }, { slot: 2, status: 'available' }] }} />);
   expect(html).toContain('1 de 2');
-  expect(html).toContain('Cupo ocupado');
-  expect(html).toContain('Cupo disponible');
+  expect(html).toContain('Cupo 01: Reservado');
+  expect(html).toContain('Cupo 02: Disponible');
 });
 
 it('keeps the laboratory immediately after Black Galaxy Trade in both navigation variants', () => {
@@ -149,7 +149,7 @@ it('shows distinct member identities, modes, statuses and account-specific admin
   expect(html).toContain('Member Two'); expect(html).toContain('member-two@example.com');
   expect(html).toContain('DEMO'); expect(html).toContain('REAL'); expect(html).toContain('DerivSVG-Server');
   expect(html).toContain('Desconectar 11111'); expect(html).toContain('Desconectar 22222');
-  expect(html).toContain('id="gl-expiry-demo-one"'); expect(html).toContain('id="gl-expiry-real-two"');
+  expect(html).toMatch(/id="gl-expiry-demo-one-[^"]+"/); expect(html).toMatch(/id="gl-expiry-real-two-[^"]+"/);
   expect(html).toContain('00:01:00'); expect(html).toContain('00:00:00');
   expect(html).toContain('pausa pendiente'); expect(html).not.toContain('Pausa confirmada');
   expect(html).toContain('max="43200"'); expect(html).toContain('Quitar límite');

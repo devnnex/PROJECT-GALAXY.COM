@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Atom, BarChart3, Check, CircleCheck, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, Atom, BarChart3, Bot, Check, CircleCheck, Cog, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
 import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
+import LabsCredentialCorrection from './LabsCredentialCorrection';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
+import { lockAppScroll } from '../services/lock-app-scroll';
 import '../galaxy-labs.css';
 import '../galaxy-labs-navigation.css';
+import '../galaxy-labs-slots.css';
 
 function useServerClock(state) {
   const anchor = useRef({ state: null, server: Date.now(), local: Date.now() });
@@ -25,14 +28,63 @@ export function LabsCountdown({ connection, now, stale = false }) {
   return <div className={`gl-countdown ${seconds === 0 ? 'expired' : ''}`}><small>{seconds === 0 ? 'Tiempo terminado' : 'Tiempo disponible'}{stale ? ' · estado sin verificar' : ''}</small><strong role="timer" aria-label="Tiempo disponible">{clock}</strong></div>;
 }
 
-export function LabsCapacity({ state, loading = false, stale = false }) {
+const slotStates = new Set(['available', 'pending', 'provisioning', 'active', 'paused', 'disconnecting', 'error', 'reconnecting']);
+
+function validAdminSnapshot(user, state, adminState, stale, now) {
+  if (stale || !canManageLabs(user, state) || adminState?.canAdmin !== true || !hasLabsCapacity(adminState)
+    || adminState.capacity !== state?.capacity || !Array.isArray(adminState.adminConnections)
+    || adminState.adminConnections.length !== adminState.occupied
+    || !Number.isFinite(Date.parse(adminState.serverNow)) || Math.abs(now - Date.parse(adminState.serverNow)) > 30_000) return false;
+  const slots = new Set(), identities = new Set();
+  return adminState.adminConnections.every((row) => {
+    if (!Number.isInteger(row.slot) || row.slot < 1 || row.slot > state.capacity || typeof row.id !== 'string' || !row.id
+      || slots.has(row.slot) || identities.has(row.id)) return false;
+    slots.add(row.slot); identities.add(row.id); return true;
+  });
+}
+
+export function LabsSlotBot({ active = false }) {
+  return <span className={`gl-slot-bot ${active ? 'is-powered' : ''}`} aria-hidden="true"><Bot className="gl-slot-bot-face" strokeWidth={1.45} /><Cog className="gl-slot-bot-gear" strokeWidth={1.6} /></span>;
+}
+
+export function LabsCapacity({ state, user, adminState, adminStale = false, loading = false, stale = false, busy = false, now = Date.now(), onInspect = () => {} }) {
   const known = !loading && !stale && hasLabsCapacity(state);
   const capacity = known ? state.capacity : null;
   const occupied = known ? state.occupied : null;
+  const metadata = known && Array.isArray(state.slots) && state.slots.length === capacity
+    && state.slots.every((slot) => Number.isInteger(slot.slot) && slot.slot >= 1 && slot.slot <= capacity && slotStates.has(slot.status))
+    && new Set(state.slots.map((slot) => slot.slot)).size === capacity
+    && state.slots.filter((slot) => slot.status !== 'available').length === occupied;
+  const adminTime = Date.parse(adminState?.serverNow);
+  const verifiedAdmin = known && Math.abs(now - adminTime) <= 30_000 && validAdminSnapshot(user, state, adminState, stale || adminStale, now);
+  const snapshotTime = Date.parse(state?.serverNow);
+  const snapshotFresh = Number.isFinite(snapshotTime) && Math.abs(now - snapshotTime) <= 30_000;
+  const slots = known ? Array.from({ length: capacity }, (_, index) => {
+    const number = index + 1;
+    const item = metadata ? state.slots.find((row) => row.slot === number) : null;
+    const account = verifiedAdmin ? adminState.adminConnections.find((row) => row.slot === number) : null;
+    let status = item?.status || (occupied === 0 ? 'available' : occupied === capacity ? 'pending' : 'unknown');
+    if (status === 'active' || status === 'paused') {
+      if (!state.workerOnline || !snapshotFresh) status = 'reconnecting';
+      else if (account) status = labsConnectionState({ ...adminState, connection: account }, now)?.key || 'reconnecting';
+    }
+    const active = status === 'active';
+    const label = ({ available: 'Disponible', pending: 'Reservado', provisioning: 'Iniciando', active: 'Activo', paused: 'En pausa', disconnecting: 'Retirando', error: 'Revisar conexión', reconnecting: 'Verificando', pausing: 'Pausando', 'expiry-pending': 'Pausa pendiente', unknown: 'Sin verificar' })[status] || 'Verificando';
+    return { number, status, active, label, account, occupied: item ? item.status !== 'available' : occupied === capacity,
+      inspectable: metadata && !!account && item.status !== 'available' };
+  }) : [];
   return <section className="gl-capacity" aria-labelledby="gl-capacity-title">
     <div className="gl-card-eyebrow"><FlaskConical size={15} /> LABORATORIO LIMITADO</div>
     <div className="gl-capacity-heading"><h2 id="gl-capacity-title">Tu próxima órbita.<br />Un lugar en Labs.</h2><span>{known ? `${occupied} de ${capacity}` : '—'}<small>{known ? 'cupos ocupados' : 'verificando cupos'}</small></span></div>
-    {known ? <div className={`gl-slots ${capacity > 2 ? 'gl-slots-expanded' : ''}`} aria-label={`${occupied} de ${capacity} cupos ocupados`}>{Array.from({ length: capacity }, (_, index) => <div key={index} className={`gl-slot ${index < occupied ? 'occupied' : 'available'}`}><span className="gl-slot-number">{String(index + 1).padStart(2, '0')}</span><FlaskConical size={24} /><span>{index < occupied ? 'Cupo ocupado' : 'Cupo disponible'}</span><i /></div>)}</div> : <div className="gl-capacity-checking"><LoaderCircle size={18} className="gl-spin" />Verificando cupos</div>}
+    {known ? <div className={`gl-slots gl-server-slots ${capacity > 2 ? 'gl-slots-expanded' : ''}`} aria-label={`${occupied} de ${capacity} cupos ocupados`}>{slots.map((slot) => {
+      const Tag = slot.inspectable ? 'button' : 'div';
+      return <Tag key={slot.number} type={slot.inspectable ? 'button' : undefined} disabled={slot.inspectable ? busy : undefined} className={`gl-slot gl-server-slot ${slot.occupied ? 'occupied' : slot.status === 'available' ? 'available' : 'unknown'} state-${slot.status} ${slot.inspectable ? 'is-inspectable' : ''}`} data-slot={slot.number} aria-label={`Cupo ${String(slot.number).padStart(2, '0')}: ${slot.label}${slot.inspectable ? '. Ver detalles de la cuenta' : ''}`} onClick={slot.inspectable ? () => onInspect(slot.account.id) : undefined}>
+        <span className="gl-slot-number">{String(slot.number).padStart(2, '0')}</span><LabsSlotBot active={slot.active} />
+        <span className="gl-slot-schedule">24/7</span><span className="gl-slot-health"><i />{slot.label}</span>
+        <span className="gl-slot-occupancy">{slot.occupied ? 'Cupo ocupado' : slot.status === 'available' ? 'Cupo disponible' : 'Estado por confirmar'}</span>
+        {slot.inspectable && <span className="gl-slot-open">Ver detalles <ArrowRight size={10} /></span>}
+      </Tag>;
+    })}</div> : <div className="gl-capacity-checking"><LoaderCircle size={18} className="gl-spin" />Verificando cupos</div>}
     <p className="gl-availability-counter" role="status">{known ? `${state.available} ${state.available === 1 ? 'cupo disponible' : 'cupos disponibles'}` : 'Verificando cupos disponibles'}</p>
     <p>Una cuenta por miembro. Demo y real comparten los cupos. Se asignan al confirmar tu solicitud.</p>
   </section>;
@@ -100,6 +152,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     IDENTITY_MISMATCH: 'La cuenta conectada no coincide con la solicitud. No se habilitará el bot.',
     SYMBOL_UNAVAILABLE: 'XAUUSD no está disponible en esta cuenta.',
     TRADING_NOT_ALLOWED: 'La cuenta no permite operaciones automáticas. Comprueba que usaste la contraseña de trading.',
+    CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. No reiniciaremos su entorno al corregir el acceso; solicita asistencia al administrador.',
     INITIALIZATION_FAILED: 'No pudimos confirmar el inicio de la estrategia. El bot no se mostrará como operativo.',
     OPEN_POSITIONS: 'Hay posiciones u órdenes pendientes. El bot conserva la gestión de protección y el cupo sigue reservado hasta que finalicen.',
     REMOVAL_PENDING: 'Estamos comprobando que la cuenta haya quedado detenida antes de liberar su cupo.',
@@ -114,6 +167,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     <LabsCountdown connection={connection} now={now} stale={stale} />
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
+    <LabsCredentialCorrection connection={connection} busy={busy} stale={stale} onSubmit={(payload) => onAction('updateCredentials', payload)} />
     <div className="gl-connection-actions">{presentation.key === 'active' && <button className="gl-secondary-action" disabled={busy || !verified} onClick={() => onAction('pause')}><Pause size={16} />Pausar entradas</button>}{presentation.key === 'paused' && !expired && <button className="gl-primary-action" disabled={busy || !verified} onClick={() => onAction('resume')}><Play size={16} />Reanudar entradas</button>}{connection.desiredState !== 'disconnected' && <button className="gl-disconnect-action" disabled={busy} onClick={() => onAction('disconnect')}><Unplug size={15} />Desconectar cuenta {connection.login}</button>}</div>
     <div className="gl-private-note"><ShieldCheck size={15} /><span>Pausar entradas mantiene la gestión del stop y del trailing de las posiciones existentes.</span></div>
   </section>;
@@ -138,21 +192,56 @@ function DisconnectConfirmation({ connection, busy, onCancel, onConfirm }) {
   return <div className="gl-confirm-overlay"><section className="gl-confirm-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-disconnect-title" aria-describedby="gl-disconnect-detail"><Unplug size={28} /><h2 id="gl-disconnect-title">¿Desconectar la cuenta {connection.login}?</h2><p id="gl-disconnect-detail">Solicitaremos detener nuevas entradas; el cambio requiere confirmación del servidor. Si hay posiciones abiertas, el bot mantendrá su protección hasta que se cierren. El cupo se libera al finalizar; desconectar no cierra operaciones inmediatamente.</p><div><button className="gl-secondary-action" disabled={busy} onClick={onCancel}>Conservar conexión</button><button className="gl-primary-action" disabled={busy} onClick={onConfirm}>{busy ? 'Solicitando…' : 'Solicitar desconexión'}</button></div></section></div>;
 }
 
-function AdminAccount({ connection, state, now, busy, stale, onDisconnect, onSetExpiry }) {
+function AdminAccount({ connection, state, now, busy, stale, onDisconnect, onSetExpiry, compactIdentity = false }) {
   const [minutes, setMinutes] = useState('60');
+  const expiryInput = `gl-expiry-${connection.id}-${useId().replace(/:/g, '')}`;
   const presentation = stale ? { label: 'Estado sin verificar', tone: 'pending' } : labsConnectionState({ ...state, connection }, now);
   const duration = Number(minutes), valid = Number.isInteger(duration) && duration >= 1 && duration <= 43200;
   const real = connection.accountType === 'real';
   return <article className="gl-admin-account">
-    <div className="gl-admin-account-head"><div className="gl-admin-avatar" aria-hidden="true">{String(connection.username || connection.name || connection.email || '?').slice(0, 1).toUpperCase()}</div><div className="gl-admin-identity"><strong>{connection.username || connection.name || 'Miembro Galaxy'}</strong><span>{connection.email || 'Sin correo disponible'}</span></div><span className={`gl-mode-badge ${real ? 'real' : ''}`}>{real ? 'REAL' : 'DEMO'}</span></div>
-    <div className="gl-admin-account-details"><div><small>Cuenta MT5</small><strong>{connection.login}</strong><span>{real ? 'DerivSVG-Server' : 'Deriv-Demo'} · XAUUSD / M5</span></div><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.label}</span></div>
+    {!compactIdentity && <><div className="gl-admin-account-head"><div className="gl-admin-avatar" aria-hidden="true">{String(connection.username || connection.name || connection.email || '?').slice(0, 1).toUpperCase()}</div><div className="gl-admin-identity"><strong>{connection.username || connection.name || 'Miembro Galaxy'}</strong><span>{connection.email || 'Sin correo disponible'}</span></div><span className={`gl-mode-badge ${real ? 'real' : ''}`}>{real ? 'REAL' : 'DEMO'}</span></div>
+    <div className="gl-admin-account-details"><div><small>Cuenta MT5</small><strong>{connection.login}</strong><span>{real ? 'DerivSVG-Server' : 'Deriv-Demo'} · XAUUSD / M5</span></div><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.label}</span></div></>}
     <LabsCountdown connection={connection} now={now} stale={stale} />
     {connection.expiresAt && !stale && ['pending', 'provisioning', 'reconnecting'].includes(presentation.key) && labsRemainingSeconds(connection, now) > 0 && <p className="gl-admin-expiry-note">Tiempo guardado; esperando confirmación del controlador.</p>}
     {labsRemainingSeconds(connection, now) === 0 && <p className="gl-admin-expiry-note">{presentation.key === 'paused' ? 'Pausa confirmada por el servidor.' : 'Pausa pendiente de confirmación del servidor.'} La gestión del stop y del trailing continúa.</p>}
-    <form className="gl-admin-duration" onSubmit={(event) => { event.preventDefault(); if (valid && !stale && !busy) onSetExpiry(connection.id, duration * 60); }}><label htmlFor={`gl-expiry-${connection.id}`}>Asignar tiempo desde ahora <small>Minutos · máximo 30 días</small></label><div><input id={`gl-expiry-${connection.id}`} type="number" min="1" max="43200" step="1" required value={minutes} onChange={(event) => setMinutes(event.target.value)} disabled={busy || stale} /><button className="gl-secondary-action" type="submit" disabled={busy || stale || !valid}>Aplicar tiempo</button></div></form>
+    <form className="gl-admin-duration" onSubmit={(event) => { event.preventDefault(); if (valid && !stale && !busy) onSetExpiry(connection.id, duration * 60); }}><label htmlFor={expiryInput}>Asignar tiempo desde ahora <small>Minutos · máximo 30 días</small></label><div><input id={expiryInput} type="number" min="1" max="43200" step="1" required value={minutes} onChange={(event) => setMinutes(event.target.value)} disabled={busy || stale} /><button className="gl-secondary-action" type="submit" disabled={busy || stale || !valid}>Aplicar tiempo</button></div></form>
     <div className="gl-admin-account-actions"><button className="gl-disconnect-action" type="button" disabled={busy || stale || !connection.expiresAt} onClick={() => onSetExpiry(connection.id, null)}>Quitar límite de tiempo</button><button className="gl-disconnect-action" type="button" disabled={busy || stale || connection.desiredState === 'disconnected'} onClick={() => onDisconnect(connection)}><Unplug size={14} />Desconectar {connection.login}</button></div>
     <p className="gl-admin-time-note">Cambiar el tiempo no reanuda las entradas de una cuenta pausada.</p>
   </article>;
+}
+
+export function LabsSlotDetails({ user, state, adminState, connectionId, busy = false, stale = false, now = Date.now(), onClose = () => {}, onDisconnect = () => {}, onSetExpiry = () => {} }) {
+  const panel = useRef(null);
+  const currentBusy = useRef(busy); currentBusy.current = busy;
+  const allowed = validAdminSnapshot(user, state, adminState, stale, now);
+  const connection = allowed ? adminState.adminConnections.find((row) => row.id === connectionId) : null;
+  useEffect(() => {
+    if (!connection) return undefined;
+    const previous = document.activeElement, releaseScroll = lockAppScroll();
+    panel.current?.focus();
+    const key = (event) => {
+      if (event.key === 'Escape' && !currentBusy.current) { event.preventDefault(); event.stopPropagation(); onClose(); }
+      if (event.key !== 'Tab') return;
+      const controls = [...(panel.current?.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]') || [])].filter((element) => element.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('keydown', key); releaseScroll(); if (previous?.isConnected) previous.focus(); };
+  }, [connection?.id, onClose]);
+  useEffect(() => { if (!connection) onClose(); }, [connection?.id, onClose]);
+  if (!connection) return null;
+  const presentation = labsConnectionState({ ...adminState, connection }, now);
+  return <div className="gl-slot-overlay" onMouseDown={(event) => { if (!busy && event.currentTarget === event.target) onClose(); }}>
+    <section className="gl-slot-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-slot-detail-title" aria-describedby="gl-slot-detail-description">
+      <header className="gl-slot-dialog-header"><span className={`gl-slot-detail-bot ${presentation.key === 'active' ? 'active' : ''}`}><LabsSlotBot active={presentation.key === 'active'} /></span><div><span className="gl-card-eyebrow">CUPO {String(connection.slot).padStart(2, '0')} · ADMINISTRACIÓN PRIVADA</span><h2 id="gl-slot-detail-title">Detalle de la cuenta</h2></div><button type="button" className="gl-slot-close" aria-label="Cerrar detalles de la cuenta" disabled={busy} onClick={onClose}><X size={18} /></button></header>
+      <p id="gl-slot-detail-description">Consulta al titular y administra únicamente esta conexión.</p>
+      <dl className="gl-slot-owner-details"><div><dt>Titular</dt><dd>{connection.name || connection.username || 'Miembro Galaxy'}</dd></div><div><dt>Usuario Galaxy</dt><dd>{connection.username || 'Sin usuario disponible'}</dd></div><div className="gl-slot-detail-email"><dt>Correo</dt><dd>{connection.email || 'Sin correo disponible'}</dd></div><div><dt>Cuenta MT5</dt><dd>{connection.login}</dd></div><div><dt>Tipo</dt><dd><span className={`gl-mode-badge ${connection.accountType === 'real' ? 'real' : ''}`}>{connection.accountType === 'real' ? 'REAL' : 'DEMO'}</span></dd></div><div className="gl-slot-detail-server"><dt>Servidor y estrategia</dt><dd>{connection.accountType === 'real' ? 'DerivSVG-Server' : 'Deriv-Demo'} · XAUUSD / M5</dd></div></dl>
+      <div className={`gl-slot-detail-status tone-${presentation.tone}`}><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.label}</span><p>{presentation.detail}</p></div>
+      <AdminAccount compactIdentity connection={connection} state={adminState} now={now} busy={busy} stale={stale} onDisconnect={onDisconnect} onSetExpiry={onSetExpiry} />
+    </section>
+  </div>;
 }
 
 export function LabsAdminPanel({ user, state, adminState, stale, busy, now, onDisconnect = () => {}, onSetExpiry = () => {} }) {
@@ -169,12 +258,13 @@ export default function GalaxyLabs({ user }) {
   const [owner, setOwner] = useState(user?.id);
   const [adminState, setAdminState] = useState(null), [adminStale, setAdminStale] = useState(false);
   const [view, setView] = useState('laboratory');
+  const [slotDetails, setSlotDetails] = useState(null);
   const now = useServerClock(state), adminNow = useServerClock(adminState);
   const alive = useRef(false), pending = useRef(false), revision = useRef(0), watcher = useRef(null);
   useEffect(() => {
     alive.current = true; revision.current++; pending.current = false;
     setState(null); setAdminState(null); setAdminStale(false); setLoading(true); setStale(false); setBusy(false); setError(''); setConfirm(false); setOwner(user?.id);
-    setView('laboratory');
+    setView('laboratory'); setSlotDetails(null);
     const resource = watchVisibleResource({ interval: 5000,
       load: async () => {
         const version = revision.current;
@@ -198,7 +288,7 @@ export default function GalaxyLabs({ user }) {
     }
     pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
     try {
-      const next = name === 'connect' ? await galaxyLabs.connect(payload) : await galaxyLabs[name](target.id);
+      const next = name === 'connect' ? await galaxyLabs.connect(payload) : name === 'updateCredentials' ? await galaxyLabs.updateCredentials(target.id, payload) : await galaxyLabs[name](target.id);
       if (alive.current && version === revision.current) { setState(next); setStale(false); setLoading(false); setConfirm(false); }
     } catch (cause) {
       if (alive.current && version === revision.current) { setError(cause.message); setStale(true); setConfirm(false); }
@@ -207,11 +297,16 @@ export default function GalaxyLabs({ user }) {
         if (alive.current) { setBusy(false); watcher.current?.refresh(); } }
     }
   };
-  const requestAction = (name) => name === 'disconnect' ? setConfirm({ id: state.connection.id, login: state.connection.login }) : action(name);
+  const requestAction = (name, payload) => name === 'disconnect' ? setConfirm({ id: state.connection.id, login: state.connection.login }) : action(name, payload);
   const closeConfirm = useCallback(() => setConfirm(false), []);
+  const closeSlotDetails = useCallback(() => setSlotDetails(null), []);
+  const requestAdminDisconnect = useCallback((connection) => {
+    setSlotDetails(null);
+    setConfirm({ id: connection.id, login: connection.login, admin: true });
+  }, []);
   const adminAction = async (name, connectionId, durationSeconds) => {
     if (pending.current) return;
-    if (stale || adminStale || !canManageLabs(user, state) || adminState?.canAdmin !== true || !adminState.adminConnections.some((connection) => connection.id === connectionId)) {
+    if (stale || adminStale || Math.abs(now - Date.parse(adminState?.serverNow)) > 30_000 || !canManageLabs(user, state) || adminState?.canAdmin !== true || !adminState.adminConnections.some((connection) => connection.id === connectionId)) {
       setError('La administración cambió. Actualiza el estado antes de continuar.'); setConfirm(false); watcher.current?.refresh(); return;
     }
     pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
@@ -226,6 +321,9 @@ export default function GalaxyLabs({ user }) {
   };
   const visibleState = owner === user?.id ? state : null;
   const adminAllowed = !stale && canManageLabs(user, visibleState);
+  useEffect(() => {
+    if (!adminAllowed || adminStale || view !== 'laboratory') setSlotDetails(null);
+  }, [adminAllowed, adminStale, view]);
   const activeView = adminAllowed ? view : 'laboratory';
   const switchTab = (event) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || busy) return;
@@ -239,11 +337,12 @@ export default function GalaxyLabs({ user }) {
     <div className="gl-status-bar"><span className={`gl-lab-status ${!loading && !stale && visibleState?.workerOnline ? 'online' : ''}`}><i />{loading ? 'Comprobando laboratorio' : stale ? 'Estado sin verificar' : visibleState?.workerOnline ? 'Laboratorio disponible' : 'Laboratorio sin conexión'}</span><span>Demo / Real <b>·</b> XAUUSD <b>·</b> M5</span><button type="button" disabled={busy} onClick={() => watcher.current?.refresh()} aria-label="Actualizar estado del laboratorio"><RefreshCw size={15} />Actualizar</button></div>
     {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
     {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
-    {activeView === 'laboratory' ? <div id="gl-panel-laboratory" role={adminAllowed ? 'tabpanel' : undefined} aria-labelledby={adminAllowed ? 'gl-tab-laboratory' : undefined}><div className="gl-workspace"><LabsAccountPanel state={visibleState} loading={loading} stale={stale} busy={busy} accountKey={user?.id} now={now} onConnect={(payload) => action('connect', payload)} onAction={requestAction} onRefresh={() => watcher.current?.refresh()} /><aside className="gl-lab-aside"><LabsCapacity state={visibleState} loading={loading} stale={stale} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos el tipo de cuenta, su servidor y los permisos para operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
+    {activeView === 'laboratory' ? <div id="gl-panel-laboratory" role={adminAllowed ? 'tabpanel' : undefined} aria-labelledby={adminAllowed ? 'gl-tab-laboratory' : undefined}><div className="gl-workspace"><LabsAccountPanel state={visibleState} loading={loading} stale={stale} busy={busy} accountKey={user?.id} now={now} onConnect={(payload) => action('connect', payload)} onAction={requestAction} onRefresh={() => watcher.current?.refresh()} /><aside className="gl-lab-aside"><LabsCapacity state={visibleState} user={user} adminState={owner === user?.id ? adminState : null} adminStale={adminStale} loading={loading} stale={stale} busy={busy} now={now} onInspect={setSlotDetails} /><section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos el tipo de cuenta, su servidor y los permisos para operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol></section></aside></div>
     {visibleState?.connection && <section className="gl-personal-results" aria-label="Mi laboratorio y rendimiento"><div className="gl-personal-heading"><div><span className="gl-card-eyebrow"><BarChart3 size={14} /> TU CUENTA, TUS RESULTADOS</span><h2>Así va tu bot</h2></div><span>MT5 {visibleState.connection.login} · XAUUSD / M5</span></div><GalaxyLabsAnalyticsWorkspace key={user.id+'-'+visibleState.connection.id} user={user} scope="member" /></section>}
-    <LabsAdminPanel user={user} state={visibleState} adminState={owner === user?.id ? adminState : null} stale={stale || adminStale} busy={busy} now={adminNow} onDisconnect={(connection) => setConfirm({ id: connection.id, login: connection.login, admin: true })} onSetExpiry={(id, seconds) => adminAction('expiry', id, seconds)} />
+    <LabsAdminPanel user={user} state={visibleState} adminState={owner === user?.id ? adminState : null} stale={stale || adminStale} busy={busy} now={adminNow} onDisconnect={requestAdminDisconnect} onSetExpiry={(id, seconds) => adminAction('expiry', id, seconds)} />
     </div> : <div id="gl-panel-analytics" role="tabpanel" aria-labelledby="gl-tab-analytics"><GalaxyLabsAnalyticsWorkspace key={user.id} user={user} /></div>}
     <footer className="gl-footer"><FlaskConical size={18} /><p><strong>Estamos en laboratorio.</strong> Las cuentas reales operan con dinero real y pueden perder fondos. Los resultados de las pruebas no garantizan rendimiento futuro.</p><span>GALAXY LABS / EXPERIMENTAL</span></footer>
+    {slotDetails && owner === user?.id && adminAllowed && !adminStale && activeView === 'laboratory' && <LabsSlotDetails user={user} state={visibleState} adminState={adminState} connectionId={slotDetails} busy={busy} stale={stale || adminStale} now={adminNow} onClose={closeSlotDetails} onDisconnect={requestAdminDisconnect} onSetExpiry={(id, seconds) => adminAction('expiry', id, seconds)} />}
     {confirm && owner === user?.id && (!confirm.admin || canManageLabs(user, visibleState)) && <DisconnectConfirmation connection={confirm} busy={busy} onCancel={closeConfirm} onConfirm={() => confirm.admin ? adminAction('disconnect', confirm.id) : action('disconnect', undefined, confirm)} />}
   </section>;
 }

@@ -143,6 +143,6 @@ it('reports resource queueing without admitting success and never frees capacity
 it('keeps the standalone capacity migration exactly synchronized with the schema appendix', () => {
   const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const marker = '-- Galaxy Labs configurable capacity and seven-slot admission (2026-12-04).';
-  const appended = schema.slice(schema.indexOf(marker) + marker.length).trim().replace(/^begin;\s*/, '').replace(/\s*commit;$/, '');
+  const appended = schema.slice(schema.indexOf(marker) + marker.length).split('-- Galaxy Labs slot state and account drill-down')[0].trim().replace(/^begin;\s*/, '').replace(/\s*commit;$/, '');
   expect(appended).toBe(migration.trim());
 });
