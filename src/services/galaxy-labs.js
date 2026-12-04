@@ -7,7 +7,7 @@ const safeErrors = {
   ACCOUNT_EXPIRED: 'El tiempo de esta cuenta terminó. Solicita al administrador una nueva duración.',
   ADMIN_REQUIRED: 'No tienes permiso para administrar el laboratorio.',
   INVALID_DURATION: 'Indica una duración válida de hasta 30 días.',
-  CAPACITY_FULL: 'Los dos cupos del laboratorio están ocupados. Vuelve cuando se libere uno.',
+  CAPACITY_FULL: 'Todos los cupos del laboratorio están ocupados. Vuelve cuando se libere uno.',
   WORKER_OFFLINE: 'El laboratorio está temporalmente sin conexión. Intenta de nuevo cuando esté disponible.',
   DEMO_ONLY: 'El tipo de cuenta no coincide con el servidor seleccionado.',
   INVALID_CREDENTIALS: 'No se pudo verificar la cuenta. Revisa el número de cuenta y la contraseña de trading de MT5.',
@@ -30,6 +30,12 @@ const safeErrors = {
   RATE_LIMITED: 'Espera unos minutos antes de volver a solicitar una conexión.',
 };
 const fallback = 'No pudimos completar la solicitud. Actualiza el estado antes de volver a intentarlo.';
+export const LABS_MAX_CAPACITY = 7;
+export function hasLabsCapacity(state) {
+  return Number.isInteger(state?.capacity) && state.capacity >= 2 && state.capacity <= LABS_MAX_CAPACITY
+    && Number.isInteger(state.occupied) && Number.isInteger(state.available)
+    && state.occupied >= 0 && state.available >= 0 && state.occupied + state.available === state.capacity;
+}
 const publicError = (detail) => {
   const value = detail?.code || detail?.error;
   return safeErrors[value] || safeErrors[String(value || '').replace(/^GALAXY_LABS_|^LABS_/, '')] || fallback;
@@ -57,13 +63,14 @@ async function request(action, payload = {}) {
       return own;
     }
     if (action.startsWith('admin-')) {
-      if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
-      return { canAdmin: true, serverNow: data.serverNow, receivedAt: Date.now(), workerOnline: data.workerOnline === true, adminConnections: data.adminConnections.map(publicConnection) };
+      if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !hasLabsCapacity(data) || data.adminConnections.length !== data.occupied
+        || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
+      return { canAdmin: true, capacity: data.capacity, occupied: data.occupied, available: data.available, serverNow: data.serverNow,
+        receivedAt: Date.now(), workerOnline: data.workerOnline, adminConnections: data.adminConnections.map(publicConnection) };
     }
-    if (data?.capacity !== 2 || !Number.isInteger(data.occupied) || !Number.isInteger(data.available)
-      || data.occupied < 0 || data.available < 0 || data.occupied + data.available !== 2
+    if (!hasLabsCapacity(data)
       || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
-    return { capacity: 2, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
+    return { capacity: data.capacity, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
       canAdmin: data.canAdmin === true, serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
     if (Object.values(safeErrors).includes(error?.message)) throw error;
@@ -143,6 +150,9 @@ export function labsConnectionState(state, now = Date.now()) {
   if (['active', 'paused'].includes(key) && (!state.workerOnline || !fresh)) key = 'reconnecting';
   if (connection.desiredState !== 'disconnected' && labsRemainingSeconds(connection, now) === 0 && key !== 'paused' && key !== 'error') {
     return { key: 'expiry-pending', label: 'Tiempo terminado · pausa pendiente', detail: 'El tiempo asignado llegó a cero. Esperamos la confirmación del servidor de que las nuevas entradas están pausadas. La protección del stop y del trailing continúa.', tone: 'pending' };
+  }
+  if (connection.messageCode === 'RESOURCE_BUSY' && ['pending', 'provisioning'].includes(key)) {
+    return { key: 'provisioning', label: 'Esperando recursos del servidor', detail: 'Tu cupo sigue reservado. El servidor prepara las cuentas de forma gradual para cuidar las conexiones que ya están funcionando. Aún no damos por operativo tu bot.', tone: 'pending' };
   }
   return { key, ...states[key] };
 }

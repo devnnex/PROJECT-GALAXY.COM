@@ -45,13 +45,31 @@ try {
     'sudo -n base64 -w0 /etc/galaxy-labs/public.der'])).trim();
   if(!/^[A-Za-z0-9+/=]{300,}$/.test(publicKey)) throw new Error('INVALID_PUBLIC_KEY');
   phase='database migration';
-  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql']) {
+  // Backfill only the four historical releases whose complete deployments predate
+  // this ledger. Replaying them over newer slots/message codes can break live jobs.
+  await cliRun(['db','query',`--remote=${project}`],{input:`begin;
+    create table if not exists public.galaxy_labs_migrations(version text primary key,applied_at timestamptz not null default clock_timestamp());
+    alter table public.galaxy_labs_migrations enable row level security;
+    revoke all on public.galaxy_labs_migrations from public,anon,authenticated;
+    grant all on public.galaxy_labs_migrations to service_role;
+    insert into public.galaxy_labs_migrations(version)
+    select version from (values
+      ('20261203010000_galaxy_labs.sql',to_regclass('public.galaxy_labs_connections') is not null),
+      ('20261203020000_galaxy_labs_admin_real.sql',to_regprocedure('public.is_galaxy_labs_admin()') is not null),
+      ('20261203030000_galaxy_labs_analytics.sql',to_regprocedure('public.ingest_galaxy_lab_analytics(uuid,bigint,uuid,jsonb,jsonb)') is not null),
+      ('20261203040000_galaxy_labs_member_analytics.sql',to_regprocedure('public.get_my_galaxy_labs_analytics(integer)') is not null)
+    ) existing(version,installed) where installed on conflict(version) do nothing;
+    commit;`});
+  const history=JSON.parse(await cliRun(['db','query',`--remote=${project}`,'--read-only','select version from public.galaxy_labs_migrations']));
+  const applied=new Set((history.rows||[]).map(row=>row.version));
+  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql','20261204010000_galaxy_labs_capacity.sql']) {
+    if(applied.has(name)) continue;
     const migration=await readFile(join(root,'supabase/migrations',name),'utf8');
-    await cliRun(['db','query',`--remote=${project}`],{input:`begin;\n${migration}\ncommit;`});
+    await cliRun(['db','query',`--remote=${project}`],{input:`begin;\n${migration}\ninsert into public.galaxy_labs_migrations(version) values('${name}') on conflict(version) do nothing;\ncommit;`});
   }
   await cliRun(['db','query',`--remote=${project}`],{input:'insert into public.galaxy_labs_protected_accounts(login) values '
     +protectedLogins.map(login=>`('${login}')`).join(',')+' on conflict(login) do nothing;'});
-  console.log('Galaxy Labs: two-slot database and permissions deployed.');
+  console.log('Galaxy Labs: incremental database migrations and permissions deployed; configured capacity preserved.');
   phase='Edge secrets';
   await mkdir(join(work,'supabase'),{recursive:true});
   await writeFile(join(work,'supabase/config.toml'),

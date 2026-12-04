@@ -1,6 +1,6 @@
 GALAXY LABS RUNTIME
 
-These files apply only to the two shared community demo/real slots. They never administer
+These files apply only to the seven shared community demo/real slots. They never administer
 the owner's existing demo/real directories, credentials or systemd units.
 
 Private build dependency
@@ -20,10 +20,10 @@ Paused entries still call the original stop-management function. Resuming
 skips an old signal by resetting the original first-bar marker.
 
 Fixed filesystem and services
-  /srv/apps/galaxy-labs/slot-1 and slot-2
+  /srv/apps/galaxy-labs/slot-1 through slot-7
   galaxy-lab-1 and galaxy-lab-2 service users
   galaxy-labs-terminal@1.service and @2.service
-  /var/lib/galaxy-labs/slot-1.json and slot-2.json: root-only persistent state
+  /var/lib/galaxy-labs/slot-1.json through slot-7.json: root-only persistent state
   terminal/startup.ini: service-owned 600, UTF-16 private credential config
   terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode and analytics UTC creation cutoff
   terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil
@@ -53,8 +53,8 @@ Requests authenticate using x-galaxy-labs-worker. Never print environment
 values, decrypted passwords, startup.ini, HTTP bodies or exception details.
 
 Protocol
-POST {action:worker-poll} obtains at most two occupied slots with UUID id,
-slot1/2, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
+POST {action:worker-poll} obtains at most seven occupied slots with UUID id,
+slot1..7, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
 desiredState active/paused/disconnected, positive version and leaseToken.
 Every job explicitly includes accountType demo|real, exact matching server
 Deriv-Demo|DerivSVG-Server, createdAt (ISO UTC creation timestamp), and expiresAt (ISO UTC timestamp or null).
@@ -141,3 +141,21 @@ Testing
   python3 runtime/galaxy-labs/test_worker.py
 Tests use temporary directories, synthetic credentials and mocked systemctl;
 they do not connect accounts, place trades or alter runtime services.
+
+Seven-slot admission and scheduling
+The database publishes a configured capacity from2 to7. Applying the capacity
+migration preserves the previous limit until the operator explicitly activates7.
+The controller polls every5 seconds and dispatches one operation per occupied slot
+on independent threads. A slow startup or analytics request cannot starve later
+slots or cause concurrent writes to the same slot.
+
+Cold starts and recovery are serialized; persisted startup timestamps hold the
+gate until valid heartbeat or120 seconds. Existing stopped accounts take priority
+over new enrollment. Recovery preserves credentials, account identity and exposure
+markers and starts with entries disabled. Resource admission requires1280MiB
+MemAvailable and load1<=1.25 times CPU count. RESOURCE_BUSY means reserved but
+not yet operational; existing running accounts are not paused by this guard.
+
+Tests: python3 -m unittest test_worker.py test_capacity.py
+Additional capacity tests exercise all7 slots, malformed input, API rejection,
+slow-slot fairness, persisted warmup, recovery and failed-login cancellation.

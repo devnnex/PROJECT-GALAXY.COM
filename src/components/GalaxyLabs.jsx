@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Atom, BarChart3, Check, CircleCheck, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
 import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
-import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } from '../services/galaxy-labs';
+import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import '../galaxy-labs.css';
 import '../galaxy-labs-navigation.css';
@@ -26,14 +26,15 @@ export function LabsCountdown({ connection, now, stale = false }) {
 }
 
 export function LabsCapacity({ state, loading = false, stale = false }) {
-  const known = !loading && !stale && state?.capacity === 2;
+  const known = !loading && !stale && hasLabsCapacity(state);
+  const capacity = known ? state.capacity : null;
   const occupied = known ? state.occupied : null;
   return <section className="gl-capacity" aria-labelledby="gl-capacity-title">
     <div className="gl-card-eyebrow"><FlaskConical size={15} /> LABORATORIO LIMITADO</div>
-    <div className="gl-capacity-heading"><h2 id="gl-capacity-title">Solo dos lugares.<br />Una nueva órbita.</h2><span>{known ? `${occupied} de 2` : '— de 2'}<small>cupos ocupados</small></span></div>
-    <div className="gl-slots" aria-label={known ? `${occupied} de 2 cupos ocupados` : 'Verificando disponibilidad'}>{[0, 1].map((index) => <div key={index} className={`gl-slot ${known ? index < occupied ? 'occupied' : 'available' : 'unknown'}`}><span className="gl-slot-number">0{index + 1}</span><FlaskConical size={24} /><span>{known ? index < occupied ? 'Cupo ocupado' : 'Cupo disponible' : 'Verificando cupo'}</span><i /></div>)}</div>
+    <div className="gl-capacity-heading"><h2 id="gl-capacity-title">Tu próxima órbita.<br />Un lugar en Labs.</h2><span>{known ? `${occupied} de ${capacity}` : '—'}<small>{known ? 'cupos ocupados' : 'verificando cupos'}</small></span></div>
+    {known ? <div className={`gl-slots ${capacity > 2 ? 'gl-slots-expanded' : ''}`} aria-label={`${occupied} de ${capacity} cupos ocupados`}>{Array.from({ length: capacity }, (_, index) => <div key={index} className={`gl-slot ${index < occupied ? 'occupied' : 'available'}`}><span className="gl-slot-number">{String(index + 1).padStart(2, '0')}</span><FlaskConical size={24} /><span>{index < occupied ? 'Cupo ocupado' : 'Cupo disponible'}</span><i /></div>)}</div> : <div className="gl-capacity-checking"><LoaderCircle size={18} className="gl-spin" />Verificando cupos</div>}
     <p className="gl-availability-counter" role="status">{known ? `${state.available} ${state.available === 1 ? 'cupo disponible' : 'cupos disponibles'}` : 'Verificando cupos disponibles'}</p>
-    <p>Una cuenta por miembro. Demo y real comparten los dos cupos. Se asignan al confirmar tu solicitud.</p>
+    <p>Una cuenta por miembro. Demo y real comparten los cupos. Se asignan al confirmar tu solicitud.</p>
   </section>;
 }
 
@@ -41,7 +42,7 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
   const [reveal, setReveal] = useState(false), [consent, setConsent] = useState(false);
   const [accountType, setAccountType] = useState('demo'), [realConsent, setRealConsent] = useState(false);
   const password = useRef(null), form = useRef(null);
-  const canConnect = !loading && !stale && !busy && state?.workerOnline === true && state.available > 0 && !state.connection;
+  const canConnect = !loading && !stale && !busy && hasLabsCapacity(state) && state.workerOnline === true && state.available > 0 && !state.connection;
   useEffect(() => { const input = password.current; return () => { if (input) input.value = ''; }; }, []);
   const submit = (event) => {
     event.preventDefault();
@@ -52,7 +53,7 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
     setReveal(false);
     onConnect({ login, password: secret, consent: true, accountType, realConsent: accountType === 'real' && realConsent });
   };
-  const unavailable = loading || !state ? 'Verificando disponibilidad…' : stale ? 'Actualiza el estado para continuar' : !state.workerOnline ? 'Laboratorio temporalmente sin conexión' : state.available === 0 ? 'Los dos cupos están ocupados' : null;
+  const unavailable = loading || !hasLabsCapacity(state) ? 'Verificando disponibilidad…' : stale ? 'Actualiza el estado para continuar' : !state.workerOnline ? 'Laboratorio temporalmente sin conexión' : state.available === 0 ? 'Todos los cupos están ocupados' : null;
   return <section className="gl-connect-card" aria-labelledby="gl-connect-title">
     <div className="gl-section-icon"><PlugZap size={22} /></div>
     <div className="gl-card-eyebrow">TU PRÓXIMO EXPERIMENTO</div>
@@ -74,11 +75,11 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
 
 export function LabsAccountPanel({ state, loading, stale, busy, onConnect, onAction, onRefresh, accountKey, now }) {
   if (state?.connection) return <LabsConnectionCard state={state} busy={busy} stale={stale} onAction={onAction} now={now} />;
-  if (!loading && !stale && state?.capacity === 2 && state.available === 0) return <section className="gl-connect-card gl-full-card" aria-labelledby="gl-full-title">
+  if (!loading && !stale && hasLabsCapacity(state) && state.available === 0) return <section className="gl-connect-card gl-full-card" aria-labelledby="gl-full-title">
     <div className="gl-section-icon"><FlaskConical size={25} /></div>
-    <div className="gl-card-eyebrow">LOS DOS CUPOS ESTÁN OCUPADOS</div>
+    <div className="gl-card-eyebrow">TODOS LOS CUPOS ESTÁN OCUPADOS</div>
     <h2 id="gl-full-title">Laboratorio completo</h2>
-    <p className="gl-card-intro">Los dos cupos están ocupados. No tienes una cuenta vinculada en este momento. Cuando se libere un lugar, podrás conectar tu cuenta desde aquí.</p>
+    <p className="gl-card-intro">Todos los cupos están ocupados. No tienes una cuenta vinculada en este momento. Cuando se libere un lugar, podrás conectar tu cuenta desde aquí.</p>
     <div className="gl-full-orbits" aria-hidden="true"><span><FlaskConical size={30} /><i /></span><span><FlaskConical size={30} /><i /></span></div>
     <p className="gl-full-note">La disponibilidad se actualiza automáticamente. Los cupos no se reservan mientras esperas.</p>
     <button className="gl-secondary-action" type="button" disabled={busy} onClick={onRefresh}><RefreshCw size={16} />Comprobar disponibilidad</button>
@@ -156,8 +157,8 @@ function AdminAccount({ connection, state, now, busy, stale, onDisconnect, onSet
 
 export function LabsAdminPanel({ user, state, adminState, stale, busy, now, onDisconnect = () => {}, onSetExpiry = () => {} }) {
   if (!canManageLabs(user, state)) return null;
-  const verified = adminState?.canAdmin === true && Array.isArray(adminState.adminConnections);
-  return <section className="gl-admin-panel" aria-labelledby="gl-admin-title"><div className="gl-admin-heading"><div><span className="gl-card-eyebrow"><ShieldCheck size={15} /> CONTROL DEL LABORATORIO</span><h2 id="gl-admin-title">Cuentas conectadas</h2><p>Dos cupos compartidos. Cada cuenta conserva la protección de sus operaciones al pausar entradas.</p></div><span>{verified && !stale ? `${adminState.adminConnections.length} / 2` : '— / 2'}</span></div>
+  const verified = adminState?.canAdmin === true && hasLabsCapacity(adminState) && Array.isArray(adminState.adminConnections) && adminState.adminConnections.length === adminState.occupied;
+  return <section className="gl-admin-panel" aria-labelledby="gl-admin-title"><div className="gl-admin-heading"><div><span className="gl-card-eyebrow"><ShieldCheck size={15} /> CONTROL DEL LABORATORIO</span><h2 id="gl-admin-title">Cuentas conectadas</h2><p>Cupos compartidos entre demo y real. Cada cuenta conserva la protección de sus operaciones al pausar entradas.</p></div><span>{verified && !stale ? `${adminState.adminConnections.length} / ${adminState.capacity}` : '—'}</span></div>
     {stale || !verified ? <p className="gl-availability-note" role="status">No pudimos verificar la administración. Actualiza el estado para consultar las cuentas.</p> : <div className="gl-admin-grid">{adminState.adminConnections.length ? adminState.adminConnections.map((connection) => <AdminAccount key={connection.id} connection={connection} state={adminState} now={now} busy={busy} stale={stale} onDisconnect={onDisconnect} onSetExpiry={onSetExpiry} />) : <p className="gl-admin-empty">Aún no hay cuentas conectadas al laboratorio.</p>}</div>}
   </section>;
 }

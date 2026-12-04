@@ -1,7 +1,8 @@
 #!/usr/bin/python3
-"""Two-slot community runtime controller. No inbound listener or credential logging."""
+"""Seven-slot isolated runtime controller. No inbound listener or credential logging."""
 import base64
 import configparser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import fcntl
 import json
@@ -12,11 +13,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import uuid
 
 ACCOUNT_TYPES = {'demo':('Deriv-Demo',0),'real':('DerivSVG-Server',2)}
+MAX_SLOTS = 7
 OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','').split(',')))
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
@@ -56,7 +59,7 @@ def expiration(job):
 
 
 def validate_job(job):
-    if not isinstance(job,dict) or type(job.get('slot')) is not int or job['slot'] not in (1,2):
+    if not isinstance(job,dict) or type(job.get('slot')) is not int or not 1<=job['slot']<=MAX_SLOTS:
         raise Rejected('WORKER_ERROR')
     for name in ('id','leaseToken'):
         try:
@@ -115,9 +118,34 @@ def owner(slot):
     return account.pw_uid,account.pw_gid
 
 
+def resource_admission(memory_path='/proc/meminfo',load_reader=os.getloadavg,
+                       cpu_reader=os.cpu_count,min_available_mb=1280,max_load_per_cpu=1.25):
+    """Reserve startup headroom; never terminate or pause an existing account."""
+    try:
+        memory=Path(memory_path).read_text(encoding='ascii')
+        available=re.search(r'^MemAvailable:\s+(\d+)\s+kB$',memory,re.MULTILINE)
+        load=load_reader()[0]
+        cpus=cpu_reader()
+        return (available is not None and int(available.group(1))>=min_available_mb*1024
+                and isinstance(cpus,int) and cpus>0 and math.isfinite(load)
+                and 0<=load<=cpus*max_load_per_cpu)
+    except (OSError,ValueError,TypeError,IndexError):
+        return False
+
+
+def terminal_active(slot):
+    if type(slot) is not int or not 1<=slot<=MAX_SLOTS: return False
+    try:
+        return subprocess.run(['systemctl','is-active','--quiet',f'galaxy-labs-terminal@{slot}.service'],
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5).returncode==0
+    except (OSError,subprocess.TimeoutExpired):
+        return False
+
+
 class Runtime:
     def __init__(self,root='/srv/apps/galaxy-labs',state_root='/var/lib/galaxy-labs',
-                 runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner,analytics_sender=None):
+                 runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner,analytics_sender=None,
+                 startup_admission=None,active_probe=None):
         self.root=Path(root)
         self.state_root=Path(state_root)
         self.runner=runner
@@ -125,12 +153,15 @@ class Runtime:
         self.clock=clock
         self.owner_resolver=owner_resolver
         self.analytics_sender=analytics_sender
+        self.startup_admission=startup_admission
+        self.active_probe=active_probe
+        self.startup_lock=threading.Lock()
 
     def state_path(self,slot):
         return self.state_root/('slot-'+str(slot)+'.json')
 
     def paths(self,slot):
-        if type(slot) is not int or slot not in (1,2): raise Rejected('WORKER_ERROR')
+        if type(slot) is not int or not 1<=slot<=MAX_SLOTS: raise Rejected('WORKER_ERROR')
         folder=self.root/('slot-'+str(slot))
         if folder.resolve()!=self.root.resolve()/folder.name: raise Rejected('WORKER_ERROR')
         return folder,folder/'terminal/MQL5/Files'
@@ -280,6 +311,47 @@ class Runtime:
         self.save(job['slot'],state)
         return state
 
+    def start_when_ready(self,job,recover=False):
+        # Serialize cold starts, while unrelated slot threads keep renewing entries.
+        if not self.startup_lock.acquire(blocking=False):
+            return self.report(job,'provisioning','RESOURCE_BUSY')
+        try:
+            # Type=simple returns before Wine finishes booting. Persisted startup
+            # timestamps fence the next cold start until a valid heartbeat or 120s,
+            # including recovery after this controller itself restarts.
+            for slot in range(1,MAX_SLOTS+1):
+                if slot==job['slot']: continue
+                try: previous=read_json(self.state_path(slot))
+                except FileNotFoundError: continue
+                if previous.get('removed') or previous.get('teardownAuthorizedVersion'): continue
+                previous_active=self.active_probe(slot) if self.active_probe is not None else None
+                if (not recover and previous.get('started') and previous.get('entriesEverEnabled')
+                        and previous_active is False):
+                    return self.report(job,'provisioning','RESOURCE_BUSY')
+                if recover and previous_active is False: continue
+                started=previous.get('startedAt')
+                if not isinstance(started,(int,float)) or self.clock()-started>=120: continue
+                expected={**previous,'slot':slot}
+                heartbeat=self.heartbeat(expected)
+                if heartbeat is None or self.heartbeat_error(expected,heartbeat):
+                    return self.report(job,'provisioning','RESOURCE_BUSY')
+            if self.startup_admission is not None and not self.startup_admission():
+                return self.report(job,'provisioning','RESOURCE_BUSY')
+            if recover:
+                state=read_json(self.state_path(job['slot']))
+                if state.get('id')!=job['id']: raise Rejected('IDENTITY_MISMATCH')
+                state['startedAt']=self.clock()
+                self.save(job['slot'],state)
+                _,files=self.paths(job['slot'])
+                (files/'galaxy-labs-heartbeat.json').unlink(missing_ok=True)
+                self.command(job,False)
+                self.runner(['systemctl','start',f"galaxy-labs-terminal@{job['slot']}.service"])
+            else:
+                self.initialize(job)
+            return self.report(job,'provisioning','PROVISIONING')
+        finally:
+            self.startup_lock.release()
+
     def disconnect(self,job,state,heartbeat):
         if not state.get('teardownAuthorizedVersion'):
             self.command(job,False)
@@ -336,12 +408,16 @@ class Runtime:
                 raise Rejected('REMOVAL_PENDING')
             if job['desiredState']=='disconnected':
                 return self.report(job,'disconnected','REMOVAL_PENDING',self.removed_heartbeat(job),credentialsRemoved=True)
-            state=self.initialize(job)
-            return self.report(job,'provisioning','PROVISIONING')
+            return self.start_when_ready(job)
         if state.get('teardownAuthorizedVersion'):
             return self.disconnect(job,state,None)
         heartbeat=self.heartbeat(job)
+        if (job['desiredState']=='disconnected' and heartbeat is None
+                and not state.get('entriesEverEnabled') and not state.get('heartbeatSeen')):
+            return self.disconnect(job,state,None)
         if state.get('started'):
+            if self.active_probe is not None and not self.active_probe(job['slot']):
+                return self.start_when_ready(job,recover=True)
             if heartbeat is None:
                 self.command(job,False)
             # systemctl start is idempotent: recover after reboot without restarting
@@ -356,8 +432,7 @@ class Runtime:
         if job['desiredState']=='disconnected': return self.disconnect(job,state,heartbeat)
         if not state.get('started'):
             # Initialization was interrupted before startup; recreate private config, still disabled.
-            state=self.initialize(job)
-            return self.report(job,'provisioning','PROVISIONING')
+            return self.start_when_ready(job)
         if heartbeat is None:
             self.command(job,False)
             elapsed=self.clock()-state.get('startedAt',self.clock())
@@ -416,6 +491,49 @@ def private_decrypt(path):
     return decrypt
 
 
+def execute_job(runtime,api,job):
+    """One slot owns its files until its report and telemetry delivery complete."""
+    try:
+        report=runtime.process(job)
+        result=api.call(report)
+        if result.get('accepted') is False and job['desiredState']!='disconnected':
+            runtime.command(job,False)
+        elif result.get('accepted') is True and report.get('status') in ('active','paused'):
+            try: runtime.publish_analytics(job,report.get('heartbeat'))
+            except Exception:
+                print('Galaxy Labs: analytics delivery pending.',file=sys.stderr,flush=True)
+    except Exception as error:
+        code=str(error) if isinstance(error,Rejected) else 'WORKER_ERROR'
+        try: api.call(runtime.report(job,'error',code))
+        except Exception:
+            print('Galaxy Labs: slot report pending; entry lease expires safely.',file=sys.stderr,flush=True)
+
+
+class JobDispatcher:
+    """Keep all seven slots serviced without waiting for a slow Wine startup."""
+    def __init__(self,handler,executor=None):
+        self.handler=handler
+        self.executor=executor or ThreadPoolExecutor(max_workers=MAX_SLOTS,thread_name_prefix='labs-slot')
+        self.pending={}
+
+    def dispatch(self,jobs):
+        if not isinstance(jobs,list) or len(jobs)>MAX_SLOTS: raise Rejected('WORKER_ERROR')
+        validated=[validate_job(job) for job in jobs]
+        if len({job['slot'] for job in validated})!=len(validated): raise Rejected('WORKER_ERROR')
+        for slot,future in list(self.pending.items()):
+            if future.done():
+                try: future.result()
+                except Exception:
+                    print('Galaxy Labs: slot work will retry.',file=sys.stderr,flush=True)
+                del self.pending[slot]
+        for job in validated:
+            if job['slot'] not in self.pending:
+                self.pending[job['slot']]=self.executor.submit(self.handler,job)
+
+    def close(self):
+        self.executor.shutdown(wait=True)
+
+
 def main():
     os.umask(0o077)
     if os.geteuid()!=0: raise Rejected('WORKER_ERROR')
@@ -425,34 +543,13 @@ def main():
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     api=API(os.environ['GALAXY_LABS_ENDPOINT'],os.environ['GALAXY_LABS_WORKER_TOKEN'],
             os.environ.get('SUPABASE_ANON_KEY',''))
-    runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),analytics_sender=api.call)
+    runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),
+                    analytics_sender=api.call,startup_admission=resource_admission,active_probe=terminal_active)
+    dispatcher=JobDispatcher(lambda job:execute_job(runtime,api,job))
     while True:
         try:
             response=api.call(dict(action='worker-poll'))
-            jobs=response.get('jobs',[])
-            if not isinstance(jobs,list) or len(jobs)>2: raise Rejected('WORKER_ERROR')
-            seen=set()
-            polled_at=time.monotonic()
-            for job in jobs:
-                if time.monotonic()-polled_at>20:
-                    break # Obtain a fresh lease before another potentially slow provisioning action.
-                try:
-                    validate_job(job)
-                    if job['slot'] in seen: raise Rejected('WORKER_ERROR')
-                    seen.add(job['slot'])
-                    report=runtime.process(job)
-                    result=api.call(report)
-                    if result.get('accepted') is False and job['desiredState']!='disconnected':
-                        runtime.command(job,False)
-                    elif result.get('accepted') is True and report.get('status') in ('active','paused'):
-                        try: runtime.publish_analytics(job,report.get('heartbeat'))
-                        except Exception:
-                            # Telemetry is independent of trading control and retries next poll.
-                            print('Galaxy Labs: analytics delivery pending.',file=sys.stderr,flush=True)
-                except Rejected as error:
-                    api.call(runtime.report(job,'error',str(error)))
-                except Exception:
-                    api.call(runtime.report(job,'error','WORKER_ERROR'))
+            dispatcher.dispatch(response.get('jobs',[]))
         except Exception:
             # Avoid exception text: third-party libraries and HTTP bodies can contain secrets.
             print('Galaxy Labs: worker poll/report unavailable; entry lease expires safely.',file=sys.stderr,flush=True)

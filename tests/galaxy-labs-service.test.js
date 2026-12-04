@@ -5,6 +5,39 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('accepts server capacity up to seven while preserving two-slot responses during deployment', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
+  for (const [capacity, occupied, available] of [[2, 1, 1], [7, 2, 5], [7, 7, 0]]) {
+    backend.invoke.mockResolvedValue({ data: { ...ready(), capacity, occupied, available } });
+    expect(await galaxyLabs.status()).toMatchObject({ capacity, occupied, available });
+  }
+});
+
+it('fails closed on invalid capacity, inconsistent counts, and incomplete administrator lists', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
+  for (const changes of [{ capacity: 0 }, { capacity: 8, available: 8 }, { capacity: '7', available: 7 }, { capacity: 7, occupied: 2, available: 4 }, { occupied: -1, available: 3 }, { available: 1.5, occupied: .5 }]) {
+    backend.invoke.mockResolvedValue({ data: { ...ready(), ...changes } });
+    await expect(galaxyLabs.status()).rejects.toThrow('No pudimos');
+  }
+  backend.invoke.mockResolvedValue({ data: { ...ready(), capacity: 7, occupied: 2, available: 5, canAdmin: true, adminConnections: [{ id: 'only-one' }] } });
+  await expect(galaxyLabs.adminStatus()).rejects.toThrow('No pudimos');
+});
+
+it('preserves validated administrator capacity and projects only public account fields', async () => {
+  backend.getSession.mockResolvedValue({ data: { session: { access_token: 'admin-session' } } });
+  backend.invoke.mockResolvedValue({ data: { ...ready(), canAdmin: true, capacity: 7, occupied: 2, available: 5,
+    adminConnections: [{ id: 'first', password: 'never-return' }, { id: 'second', encryptedPassword: 'never-return' }] } });
+  const result = await galaxyLabs.adminStatus();
+  expect(result).toMatchObject({ capacity: 7, occupied: 2, available: 5, adminConnections: [{ id: 'first' }, { id: 'second' }] });
+  expect(JSON.stringify(result)).not.toContain('never-return');
+});
+
+it('presents resource admission as pending without asserting a live bot or overriding disconnect', () => {
+  const connection = { status: 'provisioning', desiredState: 'active', messageCode: 'RESOURCE_BUSY' };
+  expect(labsConnectionState({ ...ready(), connection })).toMatchObject({ key: 'provisioning', label: 'Esperando recursos del servidor', tone: 'pending' });
+  expect(labsConnectionState({ ...ready(), connection: { ...connection, desiredState: 'disconnected' } }).key).toBe('disconnecting');
+});
+
 it('binds personal analytics to the current authenticated session identity', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session', user: { id: 'member-a' } } } });
   backend.invoke.mockResolvedValue({ data: { canAdmin: false, canViewOwn: true, userId: 'member-a', serverNow: new Date().toISOString(), periodDays: 7, accounts: [] } });
@@ -54,7 +87,7 @@ it('sends only explicit account enrollment fields and does not return submitted 
 it('never exposes a server error that echoes private credentials', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
   backend.invoke.mockResolvedValue({ error: { context: { json: async () => ({ code: 'CAPACITY_FULL', error: 'password=private-fixture' }) } } });
-  await expect(galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true })).rejects.toThrow('dos cupos');
+  await expect(galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true })).rejects.toThrow('Todos los cupos');
   backend.invoke.mockResolvedValue({ data: { error: 'password=private-fixture' } });
   await expect(galaxyLabs.status()).rejects.toThrow('No pudimos');
 });
@@ -121,7 +154,7 @@ it('fails closed on denied or malformed administrator responses and strips secre
     backend.invoke.mockResolvedValue({ data });
     await expect(galaxyLabs.adminStatus()).rejects.toThrow('No pudimos');
   }
-  backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), adminConnections: [{ id: 'specific-id', email: 'member@example.com', password: 'private-fixture', credentials: { secret: 'private-fixture' } }] } });
+  backend.invoke.mockResolvedValue({ data: { ...ready(), occupied: 1, available: 1, canAdmin: true, adminConnections: [{ id: 'specific-id', email: 'member@example.com', password: 'private-fixture', credentials: { secret: 'private-fixture' } }] } });
   const response = await galaxyLabs.adminStatus();
   expect(response.adminConnections).toEqual([{ id: 'specific-id', email: 'member@example.com' }]);
   expect(JSON.stringify(response)).not.toContain('private-fixture');
@@ -129,7 +162,7 @@ it('fails closed on denied or malformed administrator responses and strips secre
 
 it('addresses each administrator action by connection ID and validates expiry duration', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
-  backend.invoke.mockResolvedValue({ data: { canAdmin: true, serverNow: new Date().toISOString(), adminConnections: [] } });
+  backend.invoke.mockResolvedValue({ data: { ...ready(), canAdmin: true, adminConnections: [] } });
   await galaxyLabs.adminDisconnect('second-account');
   await galaxyLabs.adminSetExpiry('first-account', 3600);
   await galaxyLabs.adminSetExpiry('second-account', null);

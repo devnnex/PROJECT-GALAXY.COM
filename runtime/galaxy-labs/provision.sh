@@ -40,7 +40,7 @@ install -d -m 700 /srv/apps/galaxy-labs/template/config /srv/apps/galaxy-labs/te
 install -m 600 /srv/apps/mt5/demo/terminal/config/servers.dat /srv/apps/galaxy-labs/template/config/servers.dat
 install -m 600 "$stage/GalaxyLabs.ex5" /srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5
 install -m 755 "$stage/worker.py" /usr/local/libexec/galaxy-labs-worker
-for slot in 1 2; do
+for slot in $(seq 1 7); do
     user=galaxy-lab-$slot
     folder=/srv/apps/galaxy-labs/slot-$slot
     id "$user" >/dev/null 2>&1 || useradd --system --home-dir "$folder" --shell /usr/sbin/nologin "$user"
@@ -85,7 +85,7 @@ cat > /usr/local/libexec/galaxy-labs-terminal <<'SH'
 #!/bin/bash
 set -euo pipefail
 slot=$1
-case "$slot" in 1|2) ;; *) exit 2;; esac
+case "$slot" in 1|2|3|4|5|6|7) ;; *) exit 2;; esac
 cd "/srv/apps/galaxy-labs/slot-$slot/terminal"
 test -f startup.ini
 /usr/local/libexec/mt5-policy "$PWD"
@@ -123,7 +123,7 @@ TimeoutStopSec=15
 UNIT
 cat > /etc/systemd/system/galaxy-labs-terminal@.service <<'UNIT'
 [Unit]
-Description=Galaxy Labs isolated demo terminal (%i)
+Description=Galaxy Labs isolated trading terminal (%i)
 Requires=galaxy-labs-display@%i.service
 After=network-online.target galaxy-labs-display@%i.service
 Wants=network-online.target
@@ -152,7 +152,7 @@ LogRateLimitBurst=20
 UNIT
 cat > /etc/systemd/system/galaxy-labs-worker.service <<'UNIT'
 [Unit]
-Description=Galaxy Labs demo account controller
+Description=Galaxy Labs seven-slot account controller
 After=network-online.target
 Wants=network-online.target
 [Service]

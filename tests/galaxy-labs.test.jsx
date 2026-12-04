@@ -8,6 +8,41 @@ const ready = { capacity: 2, occupied: 0, available: 2, workerOnline: true, conn
 const form = (state, extra = {}) => renderToStaticMarkup(<LabsConnectForm state={state} loading={false} stale={false} busy={false} {...extra} />);
 const panel = (state, extra = {}) => renderToStaticMarkup(<LabsAccountPanel state={state} loading={false} stale={false} busy={false} {...extra} />);
 
+it('renders the server seven-slot capacity with five free places and anonymous occupancy cards', () => {
+  const html = renderToStaticMarkup(<LabsCapacity state={{ ...ready, capacity: 7, occupied: 2, available: 5 }} />);
+  expect(html).toContain('2 de 7');
+  expect(html).toContain('5 cupos disponibles');
+  expect(html.match(/class="gl-slot occupied"/g)).toHaveLength(2);
+  expect(html.match(/class="gl-slot available"/g)).toHaveLength(5);
+  expect(html).toContain('gl-slots-expanded');
+  expect(html).not.toContain('Solo dos');
+  expect(html).not.toContain('de 2');
+});
+
+it('shows neutral availability while loading and never renders invalid server capacity', () => {
+  for (const props of [{ state: null, loading: true }, { state: { ...ready, capacity: 8, available: 8 } }, { state: { ...ready, capacity: 7, available: 6 } }, { state: { ...ready, capacity: 7, available: 7 }, stale: true }]) {
+    const html = renderToStaticMarkup(<LabsCapacity {...props} />);
+    expect(html).toContain('Verificando cupos');
+    expect(html).not.toContain('class="gl-slot ');
+    expect(html).not.toContain('de 2');
+    expect(html).not.toContain('de 7');
+  }
+});
+
+it('shows a full seven-account laboratory without a credential form', () => {
+  const html = panel({ ...ready, capacity: 7, occupied: 7, available: 0 });
+  expect(html).toContain('Laboratorio completo');
+  expect(html).toContain('Todos los cupos están ocupados');
+  expect(html).not.toContain('name="password"');
+});
+
+it('keeps resource-constrained provisioning pending without displaying the connected indicator', () => {
+  const html = panel({ ...ready, capacity: 7, occupied: 3, available: 4, connection: { id: 'own', login: '12345', status: 'provisioning', desiredState: 'active', messageCode: 'RESOURCE_BUSY' } });
+  expect(html).toContain('Esperando recursos del servidor');
+  expect(html).toContain('Tu cupo sigue reservado');
+  expect(html).not.toContain('Conectado: bot operativo');
+});
+
 it('shows the neon connected indicator only for a fresh verified active account', () => {
   const state = { ...ready, connection: { id: 'own', login: '12345', status: 'active', desiredState: 'active', lastHeartbeatAt: new Date().toISOString() } };
   expect(panel(state)).toContain('Conectado: bot operativo');
@@ -36,7 +71,7 @@ it('returns enrollment only after confirmed removal when a slot is available', (
 it('shows a separate full laboratory view without credential fields after removal if capacity was taken', () => {
   const html = panel({ ...ready, occupied: 2, available: 0 });
   expect(html).toContain('Laboratorio completo');
-  expect(html).toContain('Los dos cupos están ocupados');
+  expect(html).toContain('Todos los cupos están ocupados');
   expect(html).toContain('Comprobar disponibilidad');
   expect(html).not.toContain('<form');
   expect(html).not.toContain('name="password"');
@@ -98,7 +133,7 @@ it('keeps the laboratory immediately after Black Galaxy Trade in both navigation
   expect(app).toMatch(/memberNavigation[^\n]*'galaxy-labs'/);
 });
 
-const admin = { canAdmin: true, workerOnline: true, serverNow: '2026-12-03T12:00:00Z', adminConnections: [{ id: 'demo-one', username: 'Member One', email: 'member-one@example.com', login: '11111', accountType: 'demo', status: 'active', desiredState: 'active', lastHeartbeatAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-03T12:01:00Z' }, { id: 'real-two', username: 'Member Two', email: 'member-two@example.com', login: '22222', accountType: 'real', status: 'provisioning', desiredState: 'paused', expiresAt: '2026-12-03T11:59:00Z' }] };
+const admin = { capacity: 2, occupied: 2, available: 0, canAdmin: true, workerOnline: true, serverNow: '2026-12-03T12:00:00Z', adminConnections: [{ id: 'demo-one', username: 'Member One', email: 'member-one@example.com', login: '11111', accountType: 'demo', status: 'active', desiredState: 'active', lastHeartbeatAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-03T12:01:00Z' }, { id: 'real-two', username: 'Member Two', email: 'member-two@example.com', login: '22222', accountType: 'real', status: 'provisioning', desiredState: 'paused', expiresAt: '2026-12-03T11:59:00Z' }] };
 const adminView = (user, state, extra = {}) => renderToStaticMarkup(<LabsAdminPanel user={user} state={state} adminState={admin} now={Date.parse(admin.serverNow)} stale={false} busy={false} {...extra} />);
 
 it('hides connected member identities from everyone without server-verified owner access', () => {
@@ -118,6 +153,14 @@ it('shows distinct member identities, modes, statuses and account-specific admin
   expect(html).toContain('00:01:00'); expect(html).toContain('00:00:00');
   expect(html).toContain('pausa pendiente'); expect(html).not.toContain('Pausa confirmada');
   expect(html).toContain('max="43200"'); expect(html).toContain('Quitar límite');
+});
+
+it('shows the administrator seven accounts against the validated server capacity', () => {
+  const adminConnections = Array.from({ length: 7 }, (_, index) => ({ ...admin.adminConnections[0], id: `member-${index}`, login: String(10001 + index), username: `Member ${index}` }));
+  const html = adminView({ email: 'elkin56ty@gmail.com' }, { canAdmin: true }, { adminState: { ...admin, capacity: 7, occupied: 7, available: 0, adminConnections } });
+  expect(html).toContain('7 / 7');
+  expect(html.match(/class="gl-admin-account"/g)).toHaveLength(7);
+  expect(html).not.toContain('/ 2');
 });
 
 it('fails closed when the administrator list is stale or unverified', () => {

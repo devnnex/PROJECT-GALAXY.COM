@@ -6,7 +6,7 @@ Los miembros también pueden ver **sus propias estadísticas** debajo de su cone
 
 ## Conexiones y avisos
 
-La reserva transaccional ocupa uno de los dos cupos inmediatamente: con una reserva quedan **1 cupo disponible**. Una solicitud en preparación todavía no es una conexión operativa. El primer informe MT5 activo, con identidad, modo, permisos, versión y lease válidos, crea una notificación `GALAXY_LABS_CONNECTED` exclusivamente para Elkin. Incluye miembro, cuenta, tipo y cupos disponibles en ese momento.
+La reserva transaccional ocupa un cupo inmediatamente. El total y la disponibilidad usan la capacidad configurada por el servidor, hasta siete; con capacidad siete y dos reservas quedan cinco cupos disponibles. Una solicitud en preparación todavía no es una conexión operativa. El primer informe MT5 activo, con identidad, modo, permisos, versión y lease válidos, crea una notificación `GALAXY_LABS_CONNECTED` exclusivamente para Elkin. Incluye miembro, cuenta, tipo y cupos disponibles en ese momento.
 
 El indicador `first_verified_at` se conserva separado del buzón, por lo que actualizar MT5 o borrar el aviso después de leerlo no vuelve a notificar la misma conexión. Una nueva incorporación tiene su propio identificador. La notificación aparece en el centro Galaxy y, cuando el dispositivo tiene una suscripción push habilitada, se encola también para ese dispositivo. Al pulsarla se abre Galaxy Labs; no se envía correo electrónico.
 

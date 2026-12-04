@@ -9,7 +9,7 @@ import sys
 
 
 def reset(slot):
-    if type(slot) is not int or slot not in (1,2):
+    if type(slot) is not int or not 1<=slot<=7:
         raise ValueError('Invalid slot')
     folder=Path('/srv/apps/galaxy-labs')/f'slot-{slot}'
     if folder.is_symlink() or folder.resolve()!=folder:
@@ -32,6 +32,6 @@ def reset(slot):
 
 
 if __name__=='__main__':
-    if os.getuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ('1','2'):
+    if os.getuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in tuple(map(str,range(1,8))):
         raise SystemExit(2)
     reset(int(sys.argv[1]))

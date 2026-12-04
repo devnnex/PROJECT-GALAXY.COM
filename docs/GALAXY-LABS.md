@@ -1,12 +1,12 @@
 # Galaxy Labs
 
-Laboratorio de dos conexiones comunitarias **demo o real / XAUUSD / M5**, disponible debajo de Black Galaxy Trade para miembros registrados y activos. Cada miembro puede vincular una cuenta; los dos terminales del propietario son independientes y no consumen estos cupos.
+Laboratorio configurable de hasta siete conexiones comunitarias **demo o real / XAUUSD / M5**, disponible debajo de Black Galaxy Trade para miembros registrados y activos. Cada miembro puede vincular una cuenta; los dos terminales del propietario son independientes y no consumen estos cupos.
 
 ## Experiencia del miembro
 
 El formulario solicita tipo de cuenta, login MT5, contraseña de trading y consentimiento para operaciones automáticas. La opción demo usa exclusivamente `Deriv-Demo`; real usa exclusivamente `DerivSVG-Server` y exige una confirmación adicional expresa sobre operaciones con dinero real. No admite direcciones de servidor ni parámetros de estrategia arbitrarios. La contraseña se elimina del formulario al enviar y nunca se guarda en Web Storage.
 
-Una solicitud reserva un cupo y muestra preparación, no éxito. **Bot operativo** exige una confirmación reciente de MT5: cuenta y servidor correctos, tipo real o demo coincidente con la solicitud, XAUUSD M5, EA inicializado y permisos de trading. La estrategia usa sus parámetros originales; no se promete rentabilidad ni operaciones inmediatas. Demo y real comparten los dos cupos; habilitar esta opción no activa el terminal real del propietario.
+Una solicitud reserva un cupo y muestra preparación, no éxito. **Bot operativo** exige una confirmación reciente de MT5: cuenta y servidor correctos, tipo real o demo coincidente con la solicitud, XAUUSD M5, EA inicializado y permisos de trading. La estrategia usa sus parámetros originales; no se promete rentabilidad ni operaciones inmediatas. Demo y real comparten los cupos configurados; habilitar esta opción no activa el terminal real del propietario.
 
 - **Pausar entradas:** solicita detener entradas nuevas manteniendo la gestión del stop, break-even y trailing del EA. La interfaz espera la confirmación del servidor.
 - **Reanudar:** solicita volver a evaluar señales nuevas; no recupera una señal anterior a la pausa.
@@ -32,10 +32,14 @@ La asignación de tiempo es una orden asíncrona: el controlador debe recibirla.
 
 1. El cliente invoca `galaxy-labs` con su sesión Supabase.
 2. La Edge Function valida identidad, perfil activo y consentimiento. Cifra la contraseña con RSA-OAEP/SHA-256 antes de reservar en PostgreSQL; únicamente el VPS conserva la clave privada.
-3. Una transacción y restricciones únicas limitan la capacidad global a dos slots, una cuenta por miembro y un único login vinculado. Los estados pausados, de error o desconexión siguen ocupando cupo hasta la confirmación de retirada.
+3. Una transacción y restricciones únicas limitan la capacidad global al valor configurado entre dos y siete slots, una cuenta por miembro y un único login vinculado. Los estados pausados, de error o desconexión siguen ocupando cupo hasta la confirmación de retirada. Ampliar capacidad conserva las conexiones existentes.
 4. El controlador consulta trabajo por HTTPS saliente con un token exclusivo. No recibe claves `service_role` ni abre puertos públicos.
 5. Cada slot utiliza un usuario Unix, directorio, Wine y terminal independientes. El wrapper incorpora la estrategia original como dependencia privada y añade controles y heartbeat sin cambiar sus reglas de entrada o stops.
 6. Las órdenes del controlador llevan versión y lease. Un resultado atrasado no puede declarar activa una solicitud ya cancelada o pausada. La autorización local para entradas caduca tras 60 segundos sin renovación; la gestión de stops continúa.
+
+El controlador atiende cada slot de forma independiente y evita operaciones simultáneas sobre la misma cuenta. Un arranque de Wine lento no bloquea la renovación de las demás cuentas. Los arranques fríos se escalonan y mantienen una barrera persistente hasta un heartbeat válido o 120 segundos; la recuperación tras reiniciar el VPS también usa este control. La recuperación de cuentas existentes tiene prioridad sobre nuevas altas.
+
+Antes de iniciar un terminal se requieren 1280 MiB de `MemAvailable` y una carga media de un minuto de hasta 1,25 por CPU. Si falta margen, el cupo queda reservado con `RESOURCE_BUSY`, sin escribir credenciales nuevas ni mostrar éxito. Esta admisión limita los arranques; no apaga ni pausa por carga las cuentas operativas. El consumo de siete estrategias activas debe observarse con cuentas válidas y puede exigir ampliar el VPS si aumenta.
 
 El heartbeat se escribe cada segundo y el controlador exige una antigüedad menor de 15 segundos. El backend oculta estados activos/pausados tras 30 segundos sin prueba válida y marca al controlador fuera de línea después de 45 segundos. Los campos de otros miembros, ciphertext, contraseñas y leases no se devuelven al navegador.
 
@@ -43,7 +47,7 @@ Los identificadores de cuentas protegidas se guardan en configuración privada y
 
 ## Despliegue
 
-- Migraciones: `supabase/migrations/20261203010000_galaxy_labs.sql`, `20261203020000_galaxy_labs_admin_real.sql` y `20261203030000_galaxy_labs_analytics.sql`; están incluidas al final de `schema.sql`.
+- Migraciones Labs: las cuatro entregas `20261203…` y `20261204010000_galaxy_labs_capacity.sql`; están incluidas al final de `schema.sql`.
 - Edge Function: `supabase/functions/galaxy-labs`.
 - Controlador y wrapper: `runtime/galaxy-labs`.
 - Activación: `node scripts/deploy-galaxy-labs.mjs`, con el perfil Supabase existente y SSH `nod-vps` disponibles.
@@ -51,6 +55,8 @@ Los identificadores de cuentas protegidas se guardan en configuración privada y
 En el VPS, `runtime/galaxy-labs/provision.sh` prepara el runtime desde una entrega privada que contenga `GalaxyLabs.ex5`, `worker.py` y `reset.py`. Genera una clave RSA de 3072 bits y un token privado, lee los identificadores protegidos de las cuentas existentes y no reinicia los terminales del propietario. Para recompilar el wrapper, el operador aporta `DevnexOriginal.mqh` de forma privada junto a `GalaxyLabs.mq5`.
 
 La activación aplica exclusivamente la migración Labs, registra la protección de las cuentas del operador, guarda el token y la clave pública en secretos de Edge, despliega la función y habilita `galaxy-labs-worker.service`. No hay que cambiar CORS ni publicar HTTP/VNC en el VPS: el navegador continúa usando Supabase.
+
+El script de despliegue mantiene un historial privado `galaxy_labs_migrations` y aplica únicamente las migraciones pendientes. No se deben volver a ejecutar las migraciones históricas sobre slots ampliados: restaurarían límites y códigos de estado antiguos. La migración nueva conserva inicialmente la capacidad anterior; después de preparar y validar el VPS, el operador activa la ampliación con `select public.set_galaxy_labs_capacity(7);`. Ese RPC es exclusivo de servicio y rechaza reducir capacidad por debajo de un slot ocupado.
 
 ## Operación
 
@@ -64,9 +70,11 @@ Los slots vacíos permanecen detenidos. El controlador vuelve a iniciar slots oc
 
 No borres manualmente una fila de conexión para liberar espacio: el runtime podría seguir operando. Usa la desconexión desde la cuenta correspondiente y verifica la confirmación del controlador. La interrupción del VPS afecta a todos los robots alojados; los stops aceptados por el bróker permanecen allí, pero el trailing necesita el terminal.
 
-No están incluidos un servicio externo de alertas, nuevas suscripciones ni un cambio del plan del VPS. Dos slots adicionales constituyen el límite de esta fase; aumentar capacidad exige revisar recursos y aislamiento.
+No están incluidos un servicio externo de alertas, nuevas suscripciones ni un cambio del plan del VPS. Siete slots comunitarios constituyen el máximo de esta entrega. Aumentar ese máximo exige revisar recursos, aislamiento y la ejecución simultánea real.
 
 ## Validación
+
+Ampliación del 4 de diciembre de 2026: cinco terminales adicionales se arrancaron de forma gradual sin credenciales de cuenta y con el EA/trading deshabilitados. La prueba conservó al menos 2697 MiB de memoria disponible y midió 60,61 % de uso medio de CPU en las cinco muestras finales; el uso máximo de swap observado fue 1149 MiB. Los cinco terminales de ensayo se retiraron después. Los PID de los terminales comunitarios existentes y del propietario no cambiaron. Este ensayo valida la infraestructura de arranque, no la latencia de operaciones ni el consumo de nueve estrategias simultáneas.
 
 Las pruebas cubren capacidad compartida demo/real, aislamiento de usuarios, autenticación, cifrado, permisos administrativos, estados antiguos, versiones/leases, pausa, vencimiento, bloqueo de reanudación, retirada y recuperación. El navegador se probó en escritorio y móvil con respuestas controladas, incluidos los controles administrativos; el wrapper se compiló con MetaEditor y el enlace real VPS–Supabase se comprobó con la cola vacía. Una transacción revertida en Supabase comprobó identidad administrativa, rechazo de otra identidad, tipo real, asignación y vencimiento de tiempo y desconexión, sin exponer ninguna cuenta de prueba al controlador.
 

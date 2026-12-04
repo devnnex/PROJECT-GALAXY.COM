@@ -42,7 +42,7 @@ class WorkerTests(unittest.TestCase):
         os.utime(file, (1000,1000))
 
     def test_rejects_wrong_slots_account_pairings_and_injected_logins(self):
-        for changes in (dict(slot=3),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
+        for changes in (dict(slot=8),dict(slot=0),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
                         dict(login='700002'),dict(login='1\nPassword=x'),dict(server='DerivSVG-Server'),
                         dict(accountType='real'),dict(accountType='unknown'),dict(server=None),
                         dict(accountType='real',server='DerivSVG-Server',login='700001'),
