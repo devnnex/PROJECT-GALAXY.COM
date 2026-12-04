@@ -146,7 +146,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
   const real = connection.accountType === 'real', expired = labsRemainingSeconds(connection, now) === 0;
   const verified = !stale && state.workerOnline && ['active', 'paused'].includes(presentation.key);
   const pending = ['pending', 'provisioning', 'disconnecting', 'pausing', 'reconnecting', 'expiry-pending'].includes(presentation.key);
-  const problem = ({ AUTH_FAILED: 'El bróker no aceptó los datos de acceso. Revisa el login y la contraseña de trading.',
+  const problem = ({ AUTH_FAILED: 'Usa la contraseña de trading de tu cuenta MT5 en Deriv; la contraseña de tu perfil Galaxy no sirve para conectar el bot.',
     ACCOUNT_NOT_DEMO: 'El tipo de cuenta no coincide con el servidor seleccionado.',
     ACCOUNT_TYPE_MISMATCH: 'El tipo de cuenta no coincide con el servidor seleccionado.',
     IDENTITY_MISMATCH: 'La cuenta conectada no coincide con la solicitud. No se habilitará el bot.',

@@ -5,6 +5,17 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('explains a broker credential rejection to the member without mislabeling other failures', () => {
+  const connection = { status: 'error', desiredState: 'active', messageCode: 'AUTH_FAILED' };
+  const result = labsConnectionState({ ...ready(), connection });
+  expect(result.label).toBe('Credenciales de MT5 incorrectas');
+  expect(result.detail).toContain('Deriv rechazó');
+  expect(result.detail).toContain('contraseña de trading');
+  for (const messageCode of ['INITIALIZATION_FAILED', 'CONNECTION_LOST', 'WORKER_ERROR']) {
+    expect(labsConnectionState({ ...ready(), connection: { ...connection, messageCode } }).label).not.toBe(result.label);
+  }
+});
+
 it('retains physical slot positions while stripping unrelated identities and rejecting inconsistent maps', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
   const data = { ...ready(), occupied: 1, available: 1, slots: [{ slot: 2, status: 'active', email: 'private@example.invalid' }, { slot: 1, status: 'available' }] };

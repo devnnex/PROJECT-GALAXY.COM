@@ -176,6 +176,6 @@ export function labsConnectionState(state, now = Date.now()) {
   if (connection.messageCode === 'RESOURCE_BUSY' && ['pending', 'provisioning'].includes(key)) {
     return { key: 'provisioning', label: 'Esperando recursos del servidor', detail: 'Tu cupo sigue reservado. El servidor prepara las cuentas de forma gradual para cuidar las conexiones que ya están funcionando. Aún no damos por operativo tu bot.', tone: 'pending' };
   }
-  if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'MT5 no aceptó el acceso', detail: 'Revisa el número de cuenta, su servidor y la contraseña de trading. Puedes corregir el acceso desde aquí.' };
+  if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'Credenciales de MT5 incorrectas', detail: 'Deriv rechazó el acceso a tu cuenta. Revisa el número de cuenta, la contraseña de trading y el servidor seleccionado. Corrige tus datos y vuelve a intentarlo.' };
   return { key, ...states[key] };
 }
