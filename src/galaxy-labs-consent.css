@@ -1,0 +1,8 @@
+.gl-page .gl-consent input[type="checkbox"]{appearance:none;-webkit-appearance:none;display:grid;place-items:center;flex:0 0 19px;width:19px;height:19px;min-width:19px;padding:0;margin:2px 0 0;border:2px solid #91ffab;border-radius:5px;background:#0b1811;box-shadow:0 0 8px #7effa84d,inset 0 0 5px #7effa812;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s}
+.gl-page .gl-consent input[type="checkbox"]::before{content:"";width:5px;height:9px;border:solid #08150d;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg) scale(0)}
+.gl-page .gl-consent input[type="checkbox"]:checked{background:#91ffab;border-color:#b6ffca;box-shadow:0 0 12px #7effa873}
+.gl-page .gl-consent input[type="checkbox"]:checked::before{transform:translateY(-1px) rotate(45deg) scale(1)}
+.gl-page .gl-consent input[type="checkbox"]:focus-visible{outline:2px solid #c6ffda;outline-offset:4px}
+.gl-page .gl-consent input[type="checkbox"]:disabled{border-color:#79ad86;box-shadow:none;opacity:.6;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.gl-page .gl-consent input[type="checkbox"]{transition:none}}
+@media(forced-colors:active){.gl-page .gl-consent input[type="checkbox"]{appearance:auto;-webkit-appearance:auto;border-color:CanvasText;background:Canvas;box-shadow:none;accent-color:Highlight}.gl-page .gl-consent input[type="checkbox"]::before{display:none}}

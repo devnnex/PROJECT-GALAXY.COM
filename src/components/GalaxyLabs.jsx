@@ -9,6 +9,7 @@ import { lockAppScroll } from '../services/lock-app-scroll';
 import '../galaxy-labs.css';
 import '../galaxy-labs-navigation.css';
 import '../galaxy-labs-slots.css';
+import '../galaxy-labs-consent.css';
 
 function useServerClock(state) {
   const anchor = useRef({ state: null, server: Date.now(), local: Date.now() });
