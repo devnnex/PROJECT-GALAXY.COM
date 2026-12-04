@@ -3,6 +3,7 @@ import { ArrowRight, Atom, BarChart3, Bot, Check, CircleCheck, Cog, Eye, EyeOff,
 import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import LabsCredentialCorrection from './LabsCredentialCorrection';
+import LabsLotSize from './LabsLotSize';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import { lockAppScroll } from '../services/lock-app-scroll';
@@ -153,6 +154,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     IDENTITY_MISMATCH: 'La cuenta conectada no coincide con la solicitud. No se habilitará el bot.',
     SYMBOL_UNAVAILABLE: 'XAUUSD no está disponible en esta cuenta.',
     TRADING_NOT_ALLOWED: 'La cuenta no permite operaciones automáticas. Comprueba que usaste la contraseña de trading.',
+    LOT_SIZE_INVALID: 'Deriv no permite el lotaje solicitado. Corrígelo en el campo de lotaje o selecciona Usar estrategia.',
     CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. No reiniciaremos su entorno al corregir el acceso; solicita asistencia al administrador.',
     INITIALIZATION_FAILED: 'No pudimos confirmar el inicio de la estrategia. El bot no se mostrará como operativo.',
     OPEN_POSITIONS: 'Hay posiciones u órdenes pendientes. El bot conserva la gestión de protección y el cupo sigue reservado hasta que finalicen.',
@@ -166,6 +168,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     <div className="gl-account-summary"><span><small>Cuenta {real ? 'real' : 'demo'} MT5</small><strong>{String(connection.login || '—')}</strong></span><ShieldCheck size={25} /></div>
     <div className="gl-fixed-settings"><span><b>{real ? 'DerivSVG-Server' : 'Deriv-Demo'}</b><small>Servidor</small></span><span><b>XAUUSD</b><small>Instrumento</small></span><span><b>M5</b><small>Temporalidad</small></span></div>
     <LabsCountdown connection={connection} now={now} stale={stale} />
+    <LabsLotSize connection={connection} enabled={connection.desiredState !== 'disconnected' && (verified || !stale && state.workerOnline && connection.messageCode === 'LOT_SIZE_INVALID' && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000)} busy={busy} onSubmit={(payload) => onAction('setLotSize', payload)} />
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
     <LabsCredentialCorrection connection={connection} busy={busy} stale={stale} onSubmit={(payload) => onAction('updateCredentials', payload)} />
@@ -289,7 +292,7 @@ export default function GalaxyLabs({ user }) {
     }
     pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
     try {
-      const next = name === 'connect' ? await galaxyLabs.connect(payload) : name === 'updateCredentials' ? await galaxyLabs.updateCredentials(target.id, payload) : await galaxyLabs[name](target.id);
+      const next = name === 'connect' ? await galaxyLabs.connect(payload) : ['updateCredentials', 'setLotSize'].includes(name) ? await galaxyLabs[name](target.id, payload) : await galaxyLabs[name](target.id);
       if (alive.current && version === revision.current) { setState(next); setStale(false); setLoading(false); setConfirm(false); }
     } catch (cause) {
       if (alive.current && version === revision.current) { setError(cause.message); setStale(true); setConfirm(false); }

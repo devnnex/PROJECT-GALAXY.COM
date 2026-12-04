@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
 
 const safeErrors = {
+  INVALID_LOT_SIZE: 'Ese lotaje no es válido para tu cuenta. Revisa el mínimo, el máximo y el paso permitido por Deriv.',
+  LOT_SIZE_UNSUPPORTED: 'El bot aún no ha confirmado el control de lotaje. Actualiza el estado y vuelve a intentarlo.',
   CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. Solicita asistencia al administrador antes de modificar su acceso.',
   REAL_CONSENT_REQUIRED: 'Confirma expresamente que autorizas operaciones con dinero real.',
   INVALID_ACCOUNT_TYPE: 'Selecciona una cuenta demo o real.',
@@ -84,7 +86,8 @@ async function request(action, payload = {}) {
 // Keep credentials and unexpected backend fields out of every view model.
 function publicConnection(connection) {
   if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
-  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+  if (connection.lotSize != null && (typeof connection.lotSize !== 'number' || !Number.isFinite(connection.lotSize) || connection.lotSize <= 0 || connection.lotSize > 1000000)) throw new Error(fallback);
+  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
 }
 
 function publicSlots(data) {
@@ -115,6 +118,10 @@ export function labsRemainingSeconds(connection, now = Date.now()) {
 
 export const galaxyLabs = {
   status: () => request('status'),
+  setLotSize(connectionId, { lotSize }) {
+    if (lotSize !== null && (typeof lotSize !== 'number' || !Number.isFinite(lotSize) || lotSize <= 0 || lotSize > 1000000 || Math.abs(lotSize * 1e8 - Math.round(lotSize * 1e8)) > .000001)) return Promise.reject(new Error(safeErrors.INVALID_LOT_SIZE));
+    return request('set-lot-size', { connectionId, lotSize });
+  },
   connect({ login, password, consent, accountType = 'demo', realConsent = false }) {
     const account = String(login || '').trim();
     if (!/^[1-9][0-9]{0,17}$/.test(account) || typeof password !== 'string' || !password || password.length > 256 || /[\u0000-\u001f\u007f]/.test(password)) {
@@ -176,6 +183,8 @@ export function labsConnectionState(state, now = Date.now()) {
   if (connection.messageCode === 'RESOURCE_BUSY' && ['pending', 'provisioning'].includes(key)) {
     return { key: 'provisioning', label: 'Esperando recursos del servidor', detail: 'Tu cupo sigue reservado. El servidor prepara las cuentas de forma gradual para cuidar las conexiones que ya están funcionando. Aún no damos por operativo tu bot.', tone: 'pending' };
   }
+  if (connection.messageCode === 'UPDATING_BOT') return { key: 'provisioning', label: 'Actualizando el bot', detail: 'Esperamos a que terminen las posiciones antes de aplicar la actualización. Su gestión de protección continúa.', tone: 'pending' };
+  if (key === 'error' && connection.messageCode === 'LOT_SIZE_INVALID') return { key, tone: 'error', label: 'Lotaje no válido para esta cuenta', detail: 'Revisa los límites de Deriv y corrige el lotaje, o deja el campo vacío para volver al cálculo de la estrategia.' };
   if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'Credenciales de MT5 incorrectas', detail: 'Deriv rechazó el acceso a tu cuenta. Revisa el número de cuenta, la contraseña de trading y el servidor seleccionado. Corrige tus datos y vuelve a intentarlo.' };
   return { key, ...states[key] };
 }

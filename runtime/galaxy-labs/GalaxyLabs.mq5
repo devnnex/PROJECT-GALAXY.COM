@@ -18,6 +18,8 @@ datetime labsValidUntil=0;
 datetime labsAnalyticsLast=0;
 datetime labsAnalyticsBrokerSince=0;
 long labsAnalyticsVersion=0;
+double labsLotSize=0.0;
+bool labsLotSizeValid=true;
 
 struct LabsMetrics
 {
@@ -64,7 +66,7 @@ void LabsReadControl()
    labsRequestedEnabled=false;
    int file=FileOpen("galaxy-labs-control.csv",FILE_READ|FILE_CSV|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE,',',CP_UTF8);
    if(file==INVALID_HANDLE) return;
-   string version=FileReadString(file),enabled=FileReadString(file),until=FileReadString(file);
+   string version=FileReadString(file),enabled=FileReadString(file),until=FileReadString(file),lot=FileReadString(file);
    FileClose(file);
    if(!LabsDigits(version) || (enabled!="0" && enabled!="1") || !LabsDigits(until)) return;
    long incoming=StringToInteger(version);
@@ -72,7 +74,24 @@ void LabsReadControl()
    if(incoming<labsCommandVersion || incoming<=0 || expiry<=now || expiry>now+120) return;
    labsCommandVersion=incoming;
    labsValidUntil=expiry;
-   labsRequestedEnabled=(enabled=="1");
+   double requested=0.0;
+   if(lot!="auto")
+   {
+      int dots=0;
+      if(StringLen(lot)<1 || StringLen(lot)>24) return;
+      for(int i=0;i<StringLen(lot);i++)
+      {
+         ushort character=StringGetCharacter(lot,i);
+         if(character=='.') { if(++dots>1) return; }
+         else if(character<'0' || character>'9') return;
+      }
+      requested=StringToDouble(lot);
+      if(!MathIsValidNumber(requested) || requested<=0.0 || requested>1000000.0) return;
+   }
+   labsLotSize=requested;
+   double minimum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),maximum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
+   labsLotSizeValid=(requested==0.0 || (minimum>0.0 && step>0.0 && requested>=minimum-1e-9 && requested<=maximum+1e-9 && MathAbs(requested/step-MathRound(requested/step))<0.000001));
+   labsRequestedEnabled=(enabled=="1" && labsLotSizeValid);
 }
 
 bool LabsEntryEnabled()
@@ -302,6 +321,11 @@ void LabsHeartbeat()
       ",\"accountExpertAllowed\":"+LabsBool((bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT))+
       ",\"entryEnabled\":"+LabsBool(LabsEntryEnabled())+
       ",\"commandVersion\":"+IntegerToString(labsCommandVersion)+
+      ",\"lotControlVersion\":1,\"lotSize\":"+(labsLotSize>0.0 ? DoubleToString(labsLotSize,8) : "null")+
+      ",\"lotSizeValid\":"+LabsBool(labsLotSizeValid)+
+      ",\"volumeMin\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),8)+
+      ",\"volumeMax\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),8)+
+      ",\"volumeStep\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8)+
       ",\"positions\":"+IntegerToString(PositionsTotal())+
       ",\"orders\":"+IntegerToString(OrdersTotal())+"}";
    int file=FileOpen("galaxy-labs-heartbeat.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);
@@ -314,6 +338,7 @@ void LabsHeartbeat()
 
 void LabsInitialize()
 {
+   LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado);
    if(!labsInitialized && LabsIdentity() && (bool)TerminalInfoInteger(TERMINAL_CONNECTED))
       labsInitialized=(GalaxyOriginalOnInit()==INIT_SUCCEEDED);
 }
@@ -345,7 +370,7 @@ void OnTick()
    bool enabled=LabsEntryEnabled();
    if(enabled && !labsWasEnabled) ultimaBarra=0;
    labsWasEnabled=enabled;
-   if(enabled) GalaxyOriginalOnTick();
+   if(enabled) { LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado); GalaxyOriginalOnTick(); }
    else GestionarStops(); // Pause and lease expiry stop entries while preserving existing SL management.
 }
 

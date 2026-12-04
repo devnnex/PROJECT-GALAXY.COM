@@ -31,6 +31,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    if(!profile||profile.status!=='ACTIVE'||profile.isGuest===true||profile.is_guest===true)return error('ACCESS_DENIED',403);
    const input=validateMemberInput(raw);
    if(input.action==='status')return json(await userRpc(authorization,'get_galaxy_labs',{}));
+   if(input.action==='set-lot-size')return json(await userRpc(authorization,'set_galaxy_lab_lot',{p_connection_id:input.connectionId,p_lot_size:input.lotSize}),202);
    // Admin authorization is checked against auth.users inside each user-JWT RPC.
    if(input.action==='admin-status')return json(await userRpc(authorization,'get_galaxy_labs_admin',{}));
    if(input.action==='admin-analytics')return json(await userRpc(authorization,'get_galaxy_labs_analytics',{p_period_days:input.periodDays}));

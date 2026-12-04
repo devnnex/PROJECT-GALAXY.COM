@@ -5,6 +5,7 @@ import configparser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -24,7 +25,7 @@ OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','')
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
 HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnabled',
-                         'commandVersion','positions','orders')
+                         'commandVersion','positions','orders','lotControlVersion','lotSize','lotSizeValid','volumeMin','volumeMax','volumeStep')
 ANALYTICS_MONEY = ('netProfit','grossProfit','grossLoss','commission','swap','fees')
 ANALYTICS_COUNTS = ('closedTrades','winningTrades','losingTrades','breakevenTrades')
 
@@ -81,6 +82,9 @@ def validate_job(job):
         raise Rejected('WORKER_ERROR')
     if type(job.get('credentialsRevision',1)) is not int or not 1<=job.get('credentialsRevision',1)<=2147483647:
         raise Rejected('WORKER_ERROR')
+    lot=job.get('lotSize')
+    if lot is not None and (type(lot) not in (int,float) or not math.isfinite(lot) or not 0<lot<=1000000 or abs(lot*1e8-round(lot*1e8))>0.000001):
+        raise Rejected('LOT_SIZE_INVALID')
     if job['desiredState']!='disconnected' and not isinstance(job.get('encryptedPassword'),str):
         raise Rejected('AUTH_FAILED')
     return job
@@ -92,7 +96,8 @@ def atomic_write(path,value,owner=None,encoding='utf-8'):
     if path.is_symlink(): raise Rejected('WORKER_ERROR')
     descriptor,temporary=tempfile.mkstemp(prefix='.labs-',dir=path.parent)
     try:
-        with os.fdopen(descriptor,'w',encoding=encoding,newline='') as stream:
+        options={} if isinstance(value,bytes) else dict(encoding=encoding,newline='')
+        with os.fdopen(descriptor,'wb' if isinstance(value,bytes) else 'w',**options) as stream:
             stream.write(value)
             stream.flush()
             os.fsync(stream.fileno())
@@ -147,7 +152,7 @@ def terminal_active(slot):
 class Runtime:
     def __init__(self,root='/srv/apps/galaxy-labs',state_root='/var/lib/galaxy-labs',
                  runner=service_run,decrypt=None,clock=time.time,owner_resolver=owner,analytics_sender=None,
-                 startup_admission=None,active_probe=None):
+                 startup_admission=None,active_probe=None,binary_template=None,binary_admission=None):
         self.root=Path(root)
         self.state_root=Path(state_root)
         self.runner=runner
@@ -158,6 +163,57 @@ class Runtime:
         self.startup_admission=startup_admission
         self.active_probe=active_probe
         self.startup_lock=threading.Lock()
+        self.binary_template=Path(binary_template) if binary_template is not None else None
+        self.binary_admission=binary_admission
+
+    def binary_release(self,job):
+        if self.binary_template is None: return None
+        source=self.binary_template
+        if source.is_symlink() or not source.is_file() or not 1024<=source.stat().st_size<=4194304: raise Rejected('WORKER_ERROR')
+        data=source.read_bytes()
+        folder,_=self.paths(job['slot'])
+        target=folder/'terminal/MQL5/Experts/Devnex/GalaxyLabs.ex5'
+        if target.is_symlink() or target.resolve()!=folder.resolve()/'terminal/MQL5/Experts/Devnex/GalaxyLabs.ex5': raise Rejected('WORKER_ERROR')
+        digest=hashlib.sha256(data).hexdigest()
+        installed=hashlib.sha256(target.read_bytes()).hexdigest() if target.is_file() and target.stat().st_size<=4194304 else None
+        return data,target,digest,installed
+
+    def maintain_binary(self,job,state,heartbeat):
+        release=self.binary_release(job)
+        if release is None: return None
+        data,target,digest,installed=release
+        if digest==installed and not state.get('upgradeAuthorizedHash'): return None
+        self.command(job,False)
+        if state.get('upgradeAuthorizedHash')!=digest:
+            if state.get('entriesEverEnabled') or state.get('heartbeatSeen'):
+                if heartbeat is None or self.heartbeat_error(job,heartbeat):
+                    return self.report(job,'reconnecting','CONNECTION_LOST')
+                if (heartbeat.get('commandVersion')!=job['version'] or heartbeat.get('entryEnabled') is not False
+                        or heartbeat['positions'] or heartbeat['orders']):
+                    return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
+                if not self.publish_analytics(job,heartbeat,force=True):
+                    return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
+                if self.analytics_sender is not None: state.update(read_json(self.state_path(job['slot'])))
+            elif heartbeat is not None:
+                # A newly observed account must pass the same exposure checks next poll.
+                state['heartbeatSeen']=True;self.save(job['slot'],state)
+                return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
+        if not self.startup_lock.acquire(blocking=False): return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
+        try:
+            if self.binary_admission is not None and not self.binary_admission():
+                return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
+            # Durable flat/disabled authorization survives a controller crash mid-install.
+            state['upgradeAuthorizedHash']=digest;self.save(job['slot'],state)
+            self.runner(['systemctl','stop',f"galaxy-labs-terminal@{job['slot']}.service"])
+            atomic_write(target,data,self.owner_resolver(job['slot']))
+            _,files=self.paths(job['slot'])
+            (files/'galaxy-labs-heartbeat.json').unlink(missing_ok=True)
+            state['startedAt']=self.clock();self.save(job['slot'],state)
+            self.runner(['systemctl','start',f"galaxy-labs-terminal@{job['slot']}.service"])
+            state.pop('upgradeAuthorizedHash',None);state['binaryHash']=digest;self.save(job['slot'],state)
+            return self.report(job,'provisioning','UPDATING_BOT')
+        finally:
+            self.startup_lock.release()
 
     def state_path(self,slot):
         return self.state_root/('slot-'+str(slot)+'.json')
@@ -180,7 +236,7 @@ class Runtime:
         # Disabled commands must remain readable after expiry so pause/disconnect
         # can acknowledge a newer command version while stop management continues.
         atomic_write(files/'galaxy-labs-control.csv',
-                     f"{job['version']},{1 if enabled else 0},{valid_until}\n",
+                     f"{job['version']},{1 if enabled else 0},{valid_until},{format(job['lotSize'],'.8f') if job.get('lotSize') is not None else 'auto'}\n",
                      self.owner_resolver(job['slot']))
 
     def report(self,job,status,code,heartbeat=None,**extra):
@@ -328,6 +384,10 @@ class Runtime:
         if not isinstance(password,str) or not password or len(password.encode('utf-8'))>256 or any(ord(c)<32 for c in password):
             raise Rejected('AUTH_FAILED')
         account_owner=self.owner_resolver(job['slot'])
+        release=self.binary_release(job)
+        if release is not None:
+            data,target,_,_=release
+            atomic_write(target,data,account_owner)
         (folder/'terminal').mkdir(parents=True,exist_ok=True,mode=0o700)
         state=dict(id=job['id'],login=job['login'],version=job['version'],entriesEverEnabled=False,
                    accountType=job['accountType'],server=job['server'],
@@ -474,6 +534,9 @@ class Runtime:
             return self.start_when_ready(job)
         if state.get('teardownAuthorizedVersion'):
             return self.disconnect(job,state,None)
+        if state.get('upgradeAuthorizedHash'):
+            updating=self.maintain_binary(job,state,None)
+            if updating is not None: return updating
         heartbeat=self.heartbeat(job)
         if (job['desiredState']=='disconnected' and heartbeat is None
                 and not state.get('entriesEverEnabled') and not state.get('heartbeatSeen')):
@@ -493,6 +556,8 @@ class Runtime:
             state['heartbeatSeen']=True
             self.save(job['slot'],state)
         if job['desiredState']=='disconnected': return self.disconnect(job,state,heartbeat)
+        updating=self.maintain_binary(job,state,heartbeat)
+        if updating is not None: return updating
         if not state.get('started'):
             # Initialization was interrupted before startup; recreate private config, still disabled.
             return self.start_when_ready(job)
@@ -512,6 +577,17 @@ class Runtime:
             self.command(job,False)
             status='reconnecting' if error=='CONNECTION_LOST' else 'error'
             return self.report(job,status,error,heartbeat)
+        if heartbeat.get('lotControlVersion')==1:
+            lot=job.get('lotSize')
+            if heartbeat.get('commandVersion')!=job['version'] or heartbeat.get('lotSize')!=lot:
+                self.command(job,False)
+                return self.report(job,'provisioning','PROVISIONING',heartbeat)
+            if heartbeat.get('lotSizeValid') is not True:
+                self.command(job,False)
+                return self.report(job,'error','LOT_SIZE_INVALID',heartbeat)
+        elif job.get('lotSize') is not None:
+            self.command(job,False)
+            return self.report(job,'error','LOT_SIZE_UNSUPPORTED',heartbeat)
         deadline=expiration(job)
         expired=deadline is not None and self.clock()>=deadline
         enabled=job['desiredState']=='active' and not expired
@@ -610,7 +686,11 @@ def main():
     api=API(os.environ['GALAXY_LABS_ENDPOINT'],os.environ['GALAXY_LABS_WORKER_TOKEN'],
             os.environ.get('SUPABASE_ANON_KEY',''))
     runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),
-                    analytics_sender=api.call,startup_admission=resource_admission,active_probe=terminal_active)
+                    analytics_sender=api.call,startup_admission=resource_admission,active_probe=terminal_active,
+                    binary_template='/srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5',
+                    # A serialized replacement stops its existing terminal first;
+                    # unlike cold starts, it adds no simultaneous terminal load.
+                    binary_admission=lambda:resource_admission(max_load_per_cpu=math.inf))
     dispatcher=JobDispatcher(lambda job:execute_job(runtime,api,job))
     while True:
         try:

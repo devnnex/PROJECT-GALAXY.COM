@@ -136,6 +136,7 @@ Group=galaxy-lab-%i
 EnvironmentFile=/etc/galaxy-labs/slot-%i.env
 WorkingDirectory=/srv/apps/galaxy-labs/slot-%i/terminal
 ExecStart=/usr/local/libexec/galaxy-labs-terminal %i
+ExitType=cgroup
 Restart=always
 RestartSec=10
 KillMode=control-group

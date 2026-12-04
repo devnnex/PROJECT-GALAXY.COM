@@ -3,10 +3,18 @@ const workerStatuses=new Set(['provisioning','active','paused','error','reconnec
 const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','ACCOUNT_TYPE_MISMATCH','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING','RESOURCE_BUSY','CREDENTIALS_LOCKED']);
 export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQUEST','INVALID_LOGIN','INVALID_PASSWORD','CONSENT_REQUIRED','REAL_CONSENT_REQUIRED','ACCOUNT_EXPIRED','CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','WORKER_OFFLINE','CONNECTION_NOT_FOUND','INVALID_STATE','RATE_LIMITED','SERVICE_UNAVAILABLE','CREDENTIALS_LOCKED']);
 const fail=(code)=>{throw new Error(code);};
+for(const code of ['LOT_SIZE_INVALID','LOT_SIZE_UNSUPPORTED','UPDATING_BOT'])messageCodes.add(code);
+for(const code of ['INVALID_LOT_SIZE','LOT_SIZE_UNSUPPORTED'])MEMBER_ERRORS.add(code);
 
 export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  const action=input.action;
+ if(action==='set-lot-size'){
+  const lot=input.lotSize;
+  if(!uuid.test(input.connectionId||''))fail('INVALID_REQUEST');
+  if(lot!==null&&(typeof lot!=='number'||!Number.isFinite(lot)||lot<=0||lot>1000000||Math.abs(lot*1e8-Math.round(lot*1e8))>0.000001))fail('INVALID_LOT_SIZE');
+  return {action,connectionId:input.connectionId,lotSize:lot};
+ }
  if(action==='status'||action==='admin-status')return {action};
  if(action==='admin-analytics'||action==='my-analytics'){
   const periodDays=input.periodDays===undefined?30:input.periodDays;
@@ -68,6 +76,12 @@ export function validateWorkerInput(input){
   for(const key of ['initialized','connected','terminalTradeAllowed','mqlTradeAllowed','accountTradeAllowed','accountExpertAllowed','entryEnabled']){
    if(typeof source[key]!=='boolean')fail('INVALID_REQUEST');
    heartbeat[key]=source[key];
+  }
+  if(source.lotControlVersion!==undefined){
+   if(source.lotControlVersion!==1||typeof source.lotSizeValid!=='boolean')fail('INVALID_REQUEST');
+   if(source.lotSize!==null&&(typeof source.lotSize!=='number'||!Number.isFinite(source.lotSize)||source.lotSize<=0||source.lotSize>1000000))fail('INVALID_REQUEST');
+   for(const key of ['volumeMin','volumeMax','volumeStep'])if(typeof source[key]!=='number'||!Number.isFinite(source[key])||source[key]<0||source[key]>1000000)fail('INVALID_REQUEST');
+   Object.assign(heartbeat,{lotControlVersion:1,lotSize:source.lotSize,lotSizeValid:source.lotSizeValid,volumeMin:source.volumeMin,volumeMax:source.volumeMax,volumeStep:source.volumeStep});
   }
  }
  if(['active','paused','disconnected'].includes(input.status)&&!heartbeat)fail('INVALID_REQUEST');

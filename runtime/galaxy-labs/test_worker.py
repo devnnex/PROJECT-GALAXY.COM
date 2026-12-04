@@ -62,11 +62,11 @@ class WorkerTests(unittest.TestCase):
         first = self.runtime.process(self.job)
         self.assertEqual(first['status'], 'provisioning')
         control = self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(), '1,0,1060\n')
+        self.assertEqual(control.read_text(), '1,0,1060,auto\n')
         self.beat()
         second = self.runtime.process(self.job)
         self.assertEqual(second['status'], 'provisioning')
-        self.assertEqual(control.read_text(), '1,1,1060\n')
+        self.assertEqual(control.read_text(), '1,1,1060,auto\n')
         self.beat(entryEnabled=True)
         self.assertEqual(self.runtime.process(self.job)['status'], 'active')
         self.assertTrue(all(call.args[0]==['systemctl','start','galaxy-labs-terminal@1.service']
@@ -89,6 +89,75 @@ class WorkerTests(unittest.TestCase):
         os.utime(file,(1000,1000))
         return file,source
 
+    def test_lot_change_waits_for_matching_disabled_version_before_granting_entries(self):
+        self.runtime.process(self.job)
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        revised=dict(self.job,version=2,lotSize=.05)
+        self.beat(lotControlVersion=1,lotSize=None,lotSizeValid=True,entryEnabled=True)
+        self.assertEqual(self.runtime.process(revised)['status'],'provisioning')
+        self.assertEqual(control.read_text(),'2,0,1060,0.05000000\n')
+        self.beat(commandVersion=2,lotControlVersion=1,lotSize=.10,lotSizeValid=True)
+        self.runtime.process(revised)
+        self.assertIn(',0,1060,',control.read_text())
+        self.beat(commandVersion=2,lotControlVersion=1,lotSize=.05,lotSizeValid=True)
+        self.assertEqual(self.runtime.process(revised)['status'],'provisioning')
+        self.assertEqual(control.read_text(),'2,1,1060,0.05000000\n')
+        self.beat(commandVersion=2,lotControlVersion=1,lotSize=.05,lotSizeValid=True,entryEnabled=True)
+        self.assertEqual(self.runtime.process(revised)['status'],'active')
+        restored=dict(revised,version=3,lotSize=None)
+        self.runtime.process(restored)
+        self.assertEqual(control.read_text(),'3,0,1060,auto\n')
+
+    def test_custom_volume_is_never_enabled_on_legacy_or_invalid_broker_proof(self):
+        self.runtime.process(self.job)
+        self.beat()
+        self.assertEqual(self.runtime.process(dict(self.job,lotSize=.05))['messageCode'],'LOT_SIZE_UNSUPPORTED')
+        self.beat(lotControlVersion=1,lotSize=.05,lotSizeValid=False)
+        self.assertEqual(self.runtime.process(dict(self.job,lotSize=.05))['messageCode'],'LOT_SIZE_INVALID')
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertEqual(control.read_text(),'1,0,1060,0.05000000\n')
+        for lot in (0,-1,True,'0.1',float('nan'),float('inf'),.000000001,1000001):
+            with self.subTest(lot=lot),self.assertRaises(worker.Rejected):
+                worker.validate_job(dict(self.job,lotSize=lot))
+
+    def test_binary_upgrade_waits_for_disabled_flat_proof_and_preserves_observation_history(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True,positions=1)
+        self.runtime.process(self.job)
+        template=self.root/'template.ex5';template.write_bytes(b'N'*2048)
+        target=self.root/'slots/slot-1/terminal/MQL5/Experts/Devnex/GalaxyLabs.ex5'
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b'O'*2048)
+        self.runtime.binary_template=template
+        self.run.reset_mock()
+        self.assertEqual(self.runtime.process(self.job)['messageCode'],'UPDATING_BOT')
+        self.beat(entryEnabled=False,positions=1)
+        self.assertEqual(self.runtime.process(self.job)['messageCode'],'UPDATING_BOT')
+        self.assertFalse(any(call.args[0][:2]==['systemctl','stop'] for call in self.run.call_args_list))
+        self.assertEqual(target.read_bytes(),b'O'*2048)
+        self.beat(entryEnabled=False,positions=0)
+        self.assertEqual(self.runtime.process(self.job)['messageCode'],'UPDATING_BOT')
+        self.assertEqual(target.read_bytes(),b'N'*2048)
+        state=worker.read_json(self.runtime.state_path(1))
+        self.assertTrue(state['entriesEverEnabled']);self.assertTrue(state['heartbeatSeen'])
+        self.assertNotIn('upgradeAuthorizedHash',state)
+        self.assertFalse((self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json').exists())
+
+    def test_upgrade_crash_resumes_durable_flat_authorization_without_resetting_account(self):
+        self.runtime.process(self.job)
+        self.beat(entryEnabled=True);self.runtime.process(self.job)
+        template=self.root/'template.ex5';template.write_bytes(b'N'*2048)
+        target=self.root/'slots/slot-1/terminal/MQL5/Experts/Devnex/GalaxyLabs.ex5'
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b'O'*2048)
+        self.runtime.binary_template=template;self.beat(entryEnabled=False)
+        self.run.side_effect=lambda args: (_ for _ in ()).throw(OSError('fixture interrupted stop')) if args[:2]==['systemctl','stop'] else None
+        with self.assertRaises(OSError):self.runtime.process(self.job)
+        self.assertIn('upgradeAuthorizedHash',worker.read_json(self.runtime.state_path(1)))
+        self.run.side_effect=None;self.run.reset_mock()
+        self.assertEqual(self.runtime.process(self.job)['messageCode'],'UPDATING_BOT')
+        self.assertEqual(target.read_bytes(),b'N'*2048)
+        self.assertNotIn('upgradeAuthorizedHash',worker.read_json(self.runtime.state_path(1)))
+        self.assertEqual([call.args[0][0] for call in self.run.call_args_list],['systemctl','systemctl'])
+
     def test_failed_unobserved_account_can_apply_new_credential_revision(self):
         self.runtime.process(self.job)
         self.run.reset_mock()
@@ -101,7 +170,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(saved['credentialsRevision'],2)
         self.assertFalse(saved['entriesEverEnabled'])
         control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(),'2,0,1060\n')
+        self.assertEqual(control.read_text(),'2,0,1060,auto\n')
         self.run.reset_mock()
         self.runtime.process(revised)
         self.assertFalse(any(call.args[0][0]=='/usr/local/libexec/galaxy-labs-reset' for call in self.run.call_args_list))
@@ -264,12 +333,12 @@ class WorkerTests(unittest.TestCase):
         self.beat()
         self.runtime.process(timed)
         control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(),'1,1,1005\n')
+        self.assertEqual(control.read_text(),'1,1,1005,auto\n')
         self.runtime.clock=lambda:1006
         self.beat(entryEnabled=False,positions=1)
         report=self.runtime.process(timed)
         self.assertEqual(report['status'],'provisioning')
-        self.assertEqual(control.read_text(),'1,0,1066\n')
+        self.assertEqual(control.read_text(),'1,0,1066,auto\n')
         paused=dict(timed,desiredState='paused',version=2)
         self.beat(entryEnabled=False,positions=1,commandVersion=2)
         self.assertEqual(self.runtime.process(paused)['status'],'paused')
@@ -285,7 +354,7 @@ class WorkerTests(unittest.TestCase):
         self.beat(entryEnabled=False,commandVersion=2)
         self.assertEqual(self.runtime.process(disconnected)['messageCode'],'DISCONNECTING')
         control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(),'3,0,1066\n')
+        self.assertEqual(control.read_text(),'3,0,1066,auto\n')
         self.beat(entryEnabled=False,commandVersion=3)
         def fail_reset(args):
             if args[0]=='/usr/local/libexec/galaxy-labs-reset': raise RuntimeError('fixture failure')
@@ -357,7 +426,7 @@ class WorkerTests(unittest.TestCase):
         self.run.assert_called_once_with(['systemctl','start','galaxy-labs-terminal@1.service'])
         decrypt.assert_not_called()
         control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(),'1,0,1260\n')
+        self.assertEqual(control.read_text(),'1,0,1260,auto\n')
         self.assertIn('fixture-secret',(self.root/'slots/slot-1/terminal/startup.ini').read_text(encoding='utf-16'))
 
     def test_interrupted_reset_resumes_cleanup_without_requiring_stopped_terminal_heartbeat(self):
@@ -458,7 +527,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(report['status'],'error')
         self.assertEqual(report['messageCode'],'INITIALIZATION_FAILED')
         control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
-        self.assertEqual(control.read_text(),'1,0,1181\n')
+        self.assertEqual(control.read_text(),'1,0,1181,auto\n')
 
     def test_disconnect_without_heartbeat_returns_complete_safe_report(self):
         self.runtime.process(self.job)
@@ -487,7 +556,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(report['messageCode'],'AUTH_FAILED')
         self.assertNotIn('private-password',json.dumps(report))
         self.assertNotIn('Invalid account',json.dumps(report))
-        self.assertEqual((self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv').read_text(),'1,0,1060\n')
+        self.assertEqual((self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv').read_text(),'1,0,1060,auto\n')
         self.assertFalse(json.loads((self.root/'state/slot-1.json').read_text())['entriesEverEnabled'])
 
     def test_authorization_classification_ignores_old_other_account_other_server_and_transport_errors(self):
