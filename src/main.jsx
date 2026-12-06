@@ -12,6 +12,7 @@ import './styles.css';
 import './crop.css';
 import './meeting-live.css';
 import './calendar.css';
+import './calendar-agenda.css';
 import './profit-calendar.css';
 import './profit-review.css';
 import './membership.css';
@@ -19,6 +20,7 @@ import './registration.css';
 import './galaxy-store.css';
 import './community-tools.css';
 import './browser-compat.css';
+import './premium-interface.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode><App /></React.StrictMode>,

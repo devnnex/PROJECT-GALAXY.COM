@@ -24,7 +24,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request).then(async (response) => {
-    if (response.ok && url.pathname.startsWith(new URL(self.registration.scope).pathname) && /\.(js|css|woff2?|png|svg|webp)$/.test(url.pathname)) {
+    if (response.ok && response.status !== 206 && url.pathname.startsWith(new URL(self.registration.scope).pathname) && /\.(js|css|woff2?|png|svg|webp|mp4)$/.test(url.pathname)) {
       const cache = await caches.open(CACHE); await cache.put(event.request, response.clone());
     }
     return response;

@@ -31,6 +31,7 @@ import BlackGalaxyTrade, { ScannerNotice } from './components/BlackGalaxyTrade';
 import NotificationCenter from './components/NotificationCenter';
 import { useNotificationInbox } from './services/use-notification-inbox';
 import { watchVisibleResource } from './services/visible-refresh';
+import { lockAppScroll } from './services/lock-app-scroll';
 import { latestScannerBanner, scannerNoticeBatch } from './services/scanner-notices';
 import { playScannerSound, resumeScannerSound } from './services/scanner-audio';
 import { parseScannerNotice, selectScannerNoticeStrategy } from './services/scanner-presentation';
@@ -138,7 +139,7 @@ function MembershipMarketplaceCards({ product, onOpen }) {
   return <section className="membership-marketplace surface">
     <header><div><p className="eyebrow">PROJECT GALAXY XAUUSD</p><h2>Accede a una experiencia de trading de alto valor.</h2><p>Elige el plan que mejor se adapte a tu operativa. El pago se realiza directamente y se confirma manualmente.</p></div><span><ShieldCheck /> USDT · TRC20 / ERC20</span></header>
     <div className="membership-marketplace-grid">{membershipMarketplacePlans.map((plan) => <button key={plan.code} className={`membership-marketplace-card tone-${plan.tone}`} onClick={() => onOpen({ ...product, planCode: plan.code })}>
-      <div><span>{plan.duration}</span><ShieldCheck /></div><strong>{plan.name}</strong><b>US$ {plan.price}</b><small>{plan.note}</small><em>Elegir plan <ArrowRight /></em>
+      <div><span>{plan.duration}</span><ShieldCheck /></div><strong>{plan.name}</strong><b><span>US$</span> {plan.price}</b><small>{plan.note}</small><em>Elegir plan <ArrowRight /></em>
     </button>)}</div>
   </section>;
 }
@@ -282,6 +283,25 @@ function AppShell({ user, onUserChange, onLogout }) {
   const [meetingSession, setMeetingSession] = useState({ active: false, joined: false, title: '', audioBlocked: false });
   const [activeNotice, setActiveNotice] = useState(null); const [noticeBusy, setNoticeBusy] = useState(false); const [dismissedNotices, setDismissedNotices] = useState(() => new Set()); const [joinRequest, setJoinRequest] = useState(null);
   const [directUnread, setDirectUnread] = useState(0);
+  useEffect(() => {
+    if (!menu) return undefined;
+    if (!window.matchMedia('(max-width: 1000px)').matches) { setMenu(false); return undefined; }
+    const previous = document.activeElement, sidebar = document.querySelector('.sidebar');
+    const release = lockAppScroll();
+    const nodes = () => [...sidebar.querySelectorAll('button:not(:disabled)')];
+    (sidebar.querySelector('nav button.active') || nodes()[0])?.focus();
+    const keydown = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); setMenu(false); }
+      if (event.key === 'Tab') {
+        const list = nodes(), first = list[0], last = list[list.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    const resize = () => { if (!window.matchMedia('(max-width: 1000px)').matches) setMenu(false); };
+    window.addEventListener('keydown', keydown); window.addEventListener('resize', resize);
+    return () => { release(); window.removeEventListener('keydown', keydown); window.removeEventListener('resize', resize); previous?.focus(); };
+  }, [menu]);
   const [noticeOwner, setNoticeOwner] = useState(''); const [scannerQueue, setScannerQueue] = useState([]);
   const scannerCursor = useRef(null);
   const [messagePeer, setMessagePeer] = useState('');
@@ -471,9 +491,9 @@ function AppShell({ user, onUserChange, onLogout }) {
   else if (page === 'users' && isAdmin) content = <AdminUsersPage toast={toast} />;
   else content = <ProfilePage user={representedUser} toast={toast} onUserChange={onUserChange} navigate={navigate} membership={membership} />;
   return <div className="app-shell">
-    <aside className={`sidebar ${menu ? 'open' : ''}`}><div className="sidebar-top"><Brand /><button className="mobile-close icon-button" onClick={() => setMenu(false)}><X /></button></div><nav>{availableNavigation.map(([id, label, Icon]) => <button className={page === id ? 'active' : ''} onClick={() => navigate(id)} key={id}><Icon /><span>{label}</span>{id === 'messages' && directUnread > 0 && <i>{Math.min(directUnread, 99)}</i>}</button>)}</nav><div className="sidebar-bottom"><button onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><div><strong>{representedUser.name}</strong><span>{isAdmin ? 'ADMIN' : english ? 'COMMUNITY' : 'COMUNIDAD'} · LVL {representedUser.level}</span></div><MoreHorizontal /></button><button className="logout-button" onClick={onLogout}><LogOut /> {english ? 'Sign out' : 'Cerrar sesión'}</button></div></aside>
+    <aside id="galaxy-sidebar" className={`sidebar ${menu ? 'open' : ''}`} role={menu ? 'dialog' : undefined} aria-modal={menu ? true : undefined} aria-label={english ? 'Main menu' : 'Menú principal'}><div className="sidebar-top"><Brand /><button className="mobile-close icon-button" aria-label={english ? 'Close menu' : 'Cerrar menú'} onClick={() => setMenu(false)}><X /></button></div><nav>{availableNavigation.map(([id, label, Icon]) => <button className={page === id ? 'active' : ''} onClick={() => navigate(id)} key={id}><Icon /><span>{label}</span>{id === 'messages' && directUnread > 0 && <i>{Math.min(directUnread, 99)}</i>}</button>)}</nav><div className="sidebar-bottom"><button onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><div><strong>{representedUser.name}</strong><span>{isAdmin ? 'ADMIN' : english ? 'COMMUNITY' : 'COMUNIDAD'} · LVL {representedUser.level}</span></div><MoreHorizontal /></button><button className="logout-button" onClick={onLogout}><LogOut /> {english ? 'Sign out' : 'Cerrar sesión'}</button></div></aside>
     {menu && <button className="sidebar-scrim" aria-label="Cerrar menú" onClick={() => setMenu(false)} />}
-    <main className="app-main"><header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMenu(true)}><Menu /></button><span className="mobile-title">{activeLabel}</span><button className="command-trigger" onClick={() => setCommand(true)}><Search /><span>{english ? 'Search Galaxy' : 'Buscar en Galaxy'}</span><kbd>Ctrl K</kbd></button><div className="top-actions"><button className="icon-button notification-button" onClick={() => { if (!notices) setScannerQueue([]); inbox.toggle(); }} aria-expanded={notices} aria-controls="galaxy-notification-center" aria-label={english ? 'Notifications' : 'Notificaciones'}><Bell />{unread > 0 && <i>{Math.min(unread, 99)}</i>}</button><button className="avatar-button" onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><ChevronDown /></button></div></header><div className="page-content"><div className={`meeting-route ${page === 'meetings' ? 'active' : 'background'}`}><MeetingStudio toast={toast} user={representedUser} joinRequest={joinRequest} onSessionChange={setMeetingSession} canCreate={isMeetingOwner(user)} /></div>{page !== 'meetings' && <div className="standard-route">{content}</div>}</div></main>
+    <main className="app-main"><header className="topbar"><button className="mobile-menu icon-button" aria-label={english ? 'Open menu' : 'Abrir menú'} aria-expanded={menu} aria-controls="galaxy-sidebar" onClick={() => setMenu(true)}><Menu /></button><span className="mobile-title">{activeLabel}</span><button className="command-trigger" onClick={() => setCommand(true)}><Search /><span>{english ? 'Search Galaxy' : 'Buscar en Galaxy'}</span><kbd>Ctrl K</kbd></button><div className="top-actions"><button className="icon-button notification-button" onClick={() => { if (!notices) setScannerQueue([]); inbox.toggle(); }} aria-expanded={notices} aria-controls="galaxy-notification-center" aria-label={english ? 'Notifications' : 'Notificaciones'}><Bell />{unread > 0 && <i>{Math.min(unread, 99)}</i>}</button><button className="avatar-button" onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><ChevronDown /></button></div></header><div className="page-content"><div className={`meeting-route ${page === 'meetings' ? 'active' : 'background'}`}><MeetingStudio toast={toast} user={representedUser} joinRequest={joinRequest} onSessionChange={setMeetingSession} canCreate={isMeetingOwner(user)} /></div>{page !== 'meetings' && <div className="standard-route">{content}</div>}</div></main>
     {meetingSession.active && page !== 'meetings' && <div className="background-meeting-bar glass"><button className="background-meeting-main" onClick={() => navigate('meetings')}><span className="meeting-live-dot" /><span><strong>{meetingSession.title || 'Reunión en curso'}</strong><small>{meetingSession.waiting ? 'Esperando admisión' : 'Audio y conexión activos en segundo plano'}</small></span></button>{meetingSession.audioBlocked && <button className="background-audio-button" title="Activar sonido" onClick={() => window.dispatchEvent(new Event('galaxy:resume-meeting-audio'))}><Volume2 /></button>}<button className="secondary-button" onClick={() => navigate('meetings')}>Volver</button></div>}
     <MobileNavigation items={availableNavigation} page={page} navigate={navigate} />
     {!user.isGuest && <Suspense fallback={null}><GalaxyAssistant key={user.id} user={user} section={page} navigate={navigate} onAction={handleAssistantAction} availableIds={availableNavigation.map(([id]) => id)} meetingActive={meetingSession.active} /></Suspense>}
@@ -492,6 +512,7 @@ export default function App() {
   const sharedIntent = useMemo(() => { const params = new URLSearchParams(location.search); return params.has('invite') || params.has('meeting'); }, []);
   const telegramIntent = useMemo(() => isTelegramReturn(location.search), []);
   const [view, setView] = useState(sharedIntent || telegramIntent || new URLSearchParams(location.hash.slice(1)).has('registration') ? 'auth' : 'landing'); const [user, setUser] = useState(null); const [ready, setReady] = useState(false); const [sessionError, setSessionError] = useState('');
+  useEffect(() => { if (ready) window.dispatchEvent(new Event('galaxy:app-ready')); }, [ready]);
   useEffect(() => {
     api.me().then(async (found) => {
       if (!found) return;

@@ -1,0 +1,12 @@
+#pwa-launch{display:none}
+html.pwa-launching #pwa-launch{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#000;color:#fff;font-family:"DM Sans","Segoe UI",sans-serif;padding:env(safe-area-inset-top) 24px env(safe-area-inset-bottom);transition:opacity .3s ease}
+html.pwa-launching #pwa-launch.is-leaving{opacity:0;pointer-events:none}
+#pwa-launch video{width:min(82vw,390px);height:min(55vh,430px);object-fit:contain;background:#000}
+#pwa-launch .pwa-powered{margin:0;color:#a8a8b1;font-size:11px;letter-spacing:.12em}
+#pwa-launch .pwa-powered strong{font-weight:500;color:#fff}
+#pwa-launch .pwa-status{margin:10px 0 0;color:#797982;font-size:11px}
+#pwa-launch .pwa-progress{width:90px;height:2px;background:#202024;overflow:hidden;border-radius:2px}
+#pwa-launch .pwa-progress:after{content:"";display:block;width:40%;height:100%;background:#ddd;animation:pwa-progress 1.4s ease-in-out infinite}
+#pwa-launch .pwa-sound{position:absolute;right:20px;top:max(20px,env(safe-area-inset-top));padding:10px 12px;border:1px solid #ffffff24;border-radius:24px;background:#ffffff09;color:#c5c5cc;font:inherit;font-size:11px;cursor:pointer}
+@keyframes pwa-progress{from{transform:translateX(-100%)}to{transform:translateX(350%)}}
+@media(prefers-reduced-motion:reduce){#pwa-launch video{visibility:hidden}#pwa-launch .pwa-progress:after{animation:none;width:100%}html.pwa-launching #pwa-launch{transition:none}}

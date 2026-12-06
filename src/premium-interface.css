@@ -1,0 +1,53 @@
+/* Navigation owns its scroll area; account controls stay reachable at every height. */
+.sidebar{height:100vh;height:100dvh;overflow:hidden;padding-top:env(safe-area-inset-top);transition:transform .25s ease}
+.sidebar-top,.sidebar-bottom{flex-shrink:0}
+.sidebar nav{min-height:0;flex:1 1 0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#59416e transparent;scrollbar-gutter:stable;padding-top:14px;padding-bottom:14px;-webkit-overflow-scrolling:touch}
+.sidebar nav button{flex-shrink:0;min-height:42px}
+.sidebar-bottom{padding-bottom:max(13px,env(safe-area-inset-bottom));background:#0b090e;box-shadow:0 -12px 25px #0b090e70}
+.sidebar nav::-webkit-scrollbar{width:5px}.sidebar nav::-webkit-scrollbar-thumb{background:#59416e;border-radius:6px}
+.sidebar nav button:focus-visible,.sidebar-bottom button:focus-visible{outline:2px solid #b39aff;outline-offset:-2px}
+@media(max-width:1000px){.sidebar{width:min(310px,88vw)}.sidebar-bottom{padding-bottom:max(18px,env(safe-area-inset-bottom))}}
+@media(max-height:560px){.sidebar-top{height:58px}.sidebar nav{padding-block:8px}.sidebar-bottom{padding-top:7px}.sidebar nav button{height:38px;min-height:38px}}
+
+/* Memberships use a consistent editorial hierarchy, with the full price upfront. */
+.membership-marketplace{padding:clamp(20px,3vw,36px);border-radius:22px;background:radial-gradient(ellipse at 0 0,#8a55ec14,transparent 55%),#100d16;box-shadow:0 22px 60px #0002}
+.membership-marketplace>header{gap:24px;align-items:start;margin-bottom:30px}
+.membership-marketplace>header h2{max-width:620px;font:600 clamp(24px,2.6vw,34px)/1.2 'Manrope';letter-spacing:-.045em;margin:10px 0 14px}
+.membership-marketplace>header p:not(.eyebrow){max-width:590px;color:#a69aaf;font-size:12px;line-height:1.8}
+.membership-marketplace>header>span{flex-shrink:0;border:1px solid #b39aff24;background:#b39aff08;border-radius:30px;padding:10px 12px;color:#c5b7d5;font-size:10px}
+.membership-marketplace-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.membership-marketplace-card{--plan-accent:#c5a3ff;position:relative;display:flex;flex-direction:column;align-items:stretch;min-width:0;min-height:290px;padding:24px 20px;border:1px solid #bba3e026;border-radius:17px;background:radial-gradient(ellipse at 100% 0,#9b66ed12,transparent 65%),linear-gradient(155deg,#21192b,#141019);text-align:left;overflow:hidden;transition:transform .2s,border-color .2s,box-shadow .2s}
+.membership-marketplace-card:before{content:"";position:absolute;top:0;left:20px;right:20px;height:1px;background:linear-gradient(90deg,transparent,var(--plan-accent),transparent);opacity:.6}
+.membership-marketplace-card:hover{transform:translateY(-4px);border-color:var(--plan-accent);box-shadow:0 16px 35px #0005}
+.membership-marketplace-card:focus-visible{outline:2px solid var(--plan-accent);outline-offset:4px}
+.membership-marketplace-card>div{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--plan-accent);font-size:11px}
+.membership-marketplace-card>div>svg{width:20px;height:20px;opacity:.7}
+.membership-marketplace-card>strong{font:600 17px/1.4 'Manrope';letter-spacing:-.025em;margin-top:24px;color:#f2ecfa}
+.membership-marketplace-card>b{display:flex;align-items:baseline;gap:7px;font:600 clamp(28px,3vw,38px)/1.2 'Manrope';letter-spacing:-.045em;color:#fff;margin-top:14px;white-space:nowrap}
+.membership-marketplace-card>b>span{font:500 11px 'DM Sans';letter-spacing:0;color:#b4a7c0}
+.membership-marketplace-card>small{margin-top:9px;font-size:11px;line-height:1.6;color:#a99ab7}
+.membership-marketplace-card>em{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-top:auto;padding:18px 0 0;color:var(--plan-accent);font-style:normal;font-size:12px;font-weight:600;border-top:1px solid #bba3e01a}
+.membership-marketplace-card>small+em{margin-top:24px}.membership-marketplace-card>em svg{width:17px;height:17px;transition:transform .2s}.membership-marketplace-card:hover>em svg{transform:translateX(3px)}
+.membership-marketplace-card.tone-blue{--plan-accent:#97c9ff}.membership-marketplace-card.tone-rose{--plan-accent:#f4b6d5}.membership-marketplace-card.tone-platinum{--plan-accent:#e3d5b6;background:radial-gradient(ellipse at 100% 0,#c6aa5814,transparent 65%),linear-gradient(155deg,#262222,#15121a)}
+.membership-marketplace-card:last-child{grid-column:1/-1;min-height:170px;display:grid;grid-template-columns:1fr auto;gap:8px 30px;--plan-accent:#eed4a2;background:radial-gradient(ellipse at 0 0,#c9a44f13,transparent 65%),linear-gradient(120deg,#231e25,#17131f)}
+.membership-marketplace-card:last-child>div{grid-column:1/-1}.membership-marketplace-card:last-child>strong{margin-top:4px;align-self:end}.membership-marketplace-card:last-child>b{grid-row:2/span 2;grid-column:2;margin-top:4px;align-self:center}.membership-marketplace-card:last-child>small{margin-top:0}.membership-marketplace-card:last-child>em{grid-column:1/-1;margin-top:8px;padding-top:12px}
+@media(max-width:1180px){.membership-marketplace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.membership-marketplace{padding:20px 16px;border-radius:18px}.membership-marketplace>header{display:grid;gap:10px}.membership-marketplace>header>span{width:fit-content}.membership-marketplace-grid{gap:10px}.membership-marketplace-card{padding:20px 14px;min-height:272px}.membership-marketplace-card>strong{font-size:15px}.membership-marketplace-card>b{font-size:30px}.membership-marketplace-card:last-child{display:flex;min-height:235px}.membership-marketplace-card:last-child>b{align-self:start}.membership-marketplace-card:last-child>strong{align-self:start;margin-top:12px}}
+@media(max-width:360px){.membership-marketplace-grid{grid-template-columns:1fr}}
+
+/* Meeting flows keep their existing controls, with more space and clear grouping. */
+.meeting-lobby{gap:24px;align-items:start}
+.meeting-lobby-card{position:relative;padding:clamp(24px,4vw,48px);border:1px solid #b39aff2b;border-radius:24px;background:radial-gradient(ellipse at 100% 0,#8758db1c,transparent 60%),linear-gradient(145deg,#18121f,#0e0b13);box-shadow:0 24px 70px #0003;overflow:hidden}
+.meeting-lobby-card:before{content:"";display:block;width:44px;height:3px;background:linear-gradient(90deg,#bca1f8,#7942cd);margin-bottom:28px;border-radius:4px}
+.meeting-lobby-card h1{max-width:530px;font:600 clamp(28px,3vw,42px)/1.16 'Manrope';letter-spacing:-.05em;margin:12px 0 18px}
+.meeting-lobby-card>p:not(.eyebrow){max-width:470px;color:#aa9cb9;line-height:1.8;font-size:13px}
+.meeting-lobby-tabs{padding:5px;border:1px solid #ffffff0d;border-radius:13px;background:#08060d66;margin:26px 0}
+.meeting-lobby-tabs>button{min-height:42px;border-radius:9px;font-size:12px}.meeting-lobby-tabs>button.active{background:#9360ec24;box-shadow:inset 0 0 0 1px #b595ef25;color:#decafc}
+.meeting-lobby-card form{gap:20px}.meeting-lobby-card form>label{gap:10px;font-size:12px;color:#b4a6c3}.meeting-lobby-card input:not([type=checkbox]){min-height:50px;border-radius:11px;background:#08060e99;border-color:#bda5d623;font-size:14px;padding:13px 15px}.meeting-lobby-card input:focus{border-color:#a37ce0;box-shadow:0 0 0 3px #9560df12;outline:none}
+.meeting-lobby-card .meeting-check{padding:16px;border:1px solid #b39aff1c;border-radius:12px;background:#b39aff06}.meeting-lobby-card .meeting-check strong{font-size:12px}.meeting-lobby-card .meeting-check small{font-size:11px;line-height:1.6}.meeting-lobby-card form>.primary-button{min-height:50px;border-radius:12px;font-size:13px;box-shadow:0 8px 25px #8954db24}
+.meeting-history{padding:24px;border-radius:20px;background:linear-gradient(145deg,#18131f,#100d15)}.meeting-history .panel-heading{padding-bottom:16px;border-bottom:1px solid #ffffff0c}.meeting-history .panel-heading>span:first-child{font:600 16px 'Manrope';color:#e8dff1}.meeting-history-item{padding-block:8px}.meeting-history-main strong{font-size:13px}.meeting-history-main small{font-size:11px;line-height:1.6}
+.meeting-waiting{padding:clamp(30px,6vw,64px);border-radius:24px;background:radial-gradient(ellipse at 50% 0,#8455d51a,transparent 60%),#110e17}
+.meeting-page .meeting-top{padding:18px 20px;border:1px solid #b39aff1c;border-radius:18px;background:linear-gradient(130deg,#21172d70,#0d0a1270)}
+.meeting-page .meeting-stage{border-radius:20px;border:1px solid #b39aff20;box-shadow:0 20px 60px #0003}.meeting-page .meeting-controls{border-radius:18px;border:1px solid #b39aff20;background:linear-gradient(135deg,#1e1729,#110d18)}
+@media(max-width:600px){.meeting-lobby-card{padding:24px 20px;border-radius:20px}.meeting-lobby-card input:not([type=checkbox]){font-size:16px}.meeting-page .meeting-top{padding:12px}.meeting-history{padding:20px}}
+@media(prefers-reduced-motion:reduce){.membership-marketplace-card,.membership-marketplace-card>em svg{transition:none}.membership-marketplace-card:hover{transform:none}}
