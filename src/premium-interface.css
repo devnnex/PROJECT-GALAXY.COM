@@ -35,19 +35,4 @@
 @media(max-width:600px){.membership-marketplace{padding:20px 16px;border-radius:18px}.membership-marketplace>header{display:grid;gap:10px}.membership-marketplace>header>span{width:fit-content}.membership-marketplace-grid{gap:10px}.membership-marketplace-card{padding:20px 14px;min-height:272px}.membership-marketplace-card>strong{font-size:15px}.membership-marketplace-card>b{font-size:30px}.membership-marketplace-card:last-child{display:flex;min-height:235px}.membership-marketplace-card:last-child>b{align-self:start}.membership-marketplace-card:last-child>strong{align-self:start;margin-top:12px}}
 @media(max-width:360px){.membership-marketplace-grid{grid-template-columns:1fr}}
 
-/* Meeting flows keep their existing controls, with more space and clear grouping. */
-.meeting-lobby{gap:24px;align-items:start}
-.meeting-lobby-card{position:relative;padding:clamp(24px,4vw,48px);border:1px solid #b39aff2b;border-radius:24px;background:radial-gradient(ellipse at 100% 0,#8758db1c,transparent 60%),linear-gradient(145deg,#18121f,#0e0b13);box-shadow:0 24px 70px #0003;overflow:hidden}
-.meeting-lobby-card:before{content:"";display:block;width:44px;height:3px;background:linear-gradient(90deg,#bca1f8,#7942cd);margin-bottom:28px;border-radius:4px}
-.meeting-lobby-card h1{max-width:530px;font:600 clamp(28px,3vw,42px)/1.16 'Manrope';letter-spacing:-.05em;margin:12px 0 18px}
-.meeting-lobby-card>p:not(.eyebrow){max-width:470px;color:#aa9cb9;line-height:1.8;font-size:13px}
-.meeting-lobby-tabs{padding:5px;border:1px solid #ffffff0d;border-radius:13px;background:#08060d66;margin:26px 0}
-.meeting-lobby-tabs>button{min-height:42px;border-radius:9px;font-size:12px}.meeting-lobby-tabs>button.active{background:#9360ec24;box-shadow:inset 0 0 0 1px #b595ef25;color:#decafc}
-.meeting-lobby-card form{gap:20px}.meeting-lobby-card form>label{gap:10px;font-size:12px;color:#b4a6c3}.meeting-lobby-card input:not([type=checkbox]){min-height:50px;border-radius:11px;background:#08060e99;border-color:#bda5d623;font-size:14px;padding:13px 15px}.meeting-lobby-card input:focus{border-color:#a37ce0;box-shadow:0 0 0 3px #9560df12;outline:none}
-.meeting-lobby-card .meeting-check{padding:16px;border:1px solid #b39aff1c;border-radius:12px;background:#b39aff06}.meeting-lobby-card .meeting-check strong{font-size:12px}.meeting-lobby-card .meeting-check small{font-size:11px;line-height:1.6}.meeting-lobby-card form>.primary-button{min-height:50px;border-radius:12px;font-size:13px;box-shadow:0 8px 25px #8954db24}
-.meeting-history{padding:24px;border-radius:20px;background:linear-gradient(145deg,#18131f,#100d15)}.meeting-history .panel-heading{padding-bottom:16px;border-bottom:1px solid #ffffff0c}.meeting-history .panel-heading>span:first-child{font:600 16px 'Manrope';color:#e8dff1}.meeting-history-item{padding-block:8px}.meeting-history-main strong{font-size:13px}.meeting-history-main small{font-size:11px;line-height:1.6}
-.meeting-waiting{padding:clamp(30px,6vw,64px);border-radius:24px;background:radial-gradient(ellipse at 50% 0,#8455d51a,transparent 60%),#110e17}
-.meeting-page .meeting-top{padding:18px 20px;border:1px solid #b39aff1c;border-radius:18px;background:linear-gradient(130deg,#21172d70,#0d0a1270)}
-.meeting-page .meeting-stage{border-radius:20px;border:1px solid #b39aff20;box-shadow:0 20px 60px #0003}.meeting-page .meeting-controls{border-radius:18px;border:1px solid #b39aff20;background:linear-gradient(135deg,#1e1729,#110d18)}
-@media(max-width:600px){.meeting-lobby-card{padding:24px 20px;border-radius:20px}.meeting-lobby-card input:not([type=checkbox]){font-size:16px}.meeting-page .meeting-top{padding:12px}.meeting-history{padding:20px}}
 @media(prefers-reduced-motion:reduce){.membership-marketplace-card,.membership-marketplace-card>em svg{transition:none}.membership-marketplace-card:hover{transform:none}}

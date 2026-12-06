@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Check, Copy, Maximize2, Minimize2, Orbit, RotateCcw, Sparkles, Square, Trash2, X } from 'lucide-react';
-import { assistantSections } from '../../supabase/functions/galaxy-assistant/knowledge.js';
+import { assistantSections } from '../../supabase/functions/galaxy-assistant/sections.js';
 import { MAX_MESSAGE_LENGTH, streamAssistant } from '../services/galaxy-assistant';
 import { createAssistantWriter } from '../services/assistant-writer';
 import '../galaxy-assistant.css';
@@ -25,7 +25,7 @@ export default function GalaxyAssistant({ user, section, navigate, onAction, ava
   const sections = useMemo(() => assistantSections(user).filter(({ id }) => availableIds.includes(id)), [user.role, user.isGuest, availableIds.join(',')]);
   const current = sections.find(({ id }) => id === section);
   const label = (item) => english ? item.english : item.label;
-  const prompts = english ? ['Help me find a feature', 'How do I manage risk on XAUUSD?', 'Help me prepare my trading session'] : ['Ayúdame a encontrar una función', '¿Cómo gestiono el riesgo en XAUUSD?', 'Ayúdame a preparar mi sesión de trading'];
+  const prompts = english ? [current ? `How do I use ${current.english}?` : 'Help me find a feature', 'Explain XAUUSD position sizing with a simple example', 'Help me prepare my trading session'] : [current ? `¿Cómo uso ${current.label}?` : 'Ayúdame a encontrar una función', 'Explícame el lotaje de XAUUSD con un ejemplo fácil', 'Ayúdame a preparar mi sesión de trading'];
   const close = () => { setOpen(false); launcher.current?.focus(); };
   const performAction = (action) => {
     if (!action || !sections.some(({ id }) => id === action.section)) return;

@@ -4,7 +4,11 @@ import react from '@vitejs/plugin-react';
 const buildId = Date.now().toString(36);
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), { name: 'galaxy-build-version', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: buildId }) }); } }],
+  plugins: [react(), {
+    name: 'galaxy-build-version',
+    transformIndexHtml(html) { return html.replaceAll('__GALAXY_LAUNCH_VERSION__', buildId); },
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: buildId }) }); },
+  }],
   define: { __GALAXY_BUILD_ID__: JSON.stringify(buildId) },
   // Relative paths work on GitHub Pages and when the repository is served locally.
   base: command === 'build' ? './' : '/',

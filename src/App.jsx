@@ -512,7 +512,7 @@ export default function App() {
   const sharedIntent = useMemo(() => { const params = new URLSearchParams(location.search); return params.has('invite') || params.has('meeting'); }, []);
   const telegramIntent = useMemo(() => isTelegramReturn(location.search), []);
   const [view, setView] = useState(sharedIntent || telegramIntent || new URLSearchParams(location.hash.slice(1)).has('registration') ? 'auth' : 'landing'); const [user, setUser] = useState(null); const [ready, setReady] = useState(false); const [sessionError, setSessionError] = useState('');
-  useEffect(() => { if (ready) window.dispatchEvent(new Event('galaxy:app-ready')); }, [ready]);
+  useEffect(() => { if (ready) { window.__GALAXY_APP_READY__ = true; window.dispatchEvent(new Event('galaxy:app-ready')); } }, [ready]);
   useEffect(() => {
     api.me().then(async (found) => {
       if (!found) return;

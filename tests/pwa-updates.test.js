@@ -22,6 +22,16 @@ it('detects a new build on interaction and reloads automatically without reinsta
   events.dispatchEvent(new Event('click')); await tick(); await tick();
   expect(registration.update).toHaveBeenCalled(); expect(reload).toHaveBeenCalledOnce(); stop();
 });
+
+it('defers automatic updates until the PWA presentation has actually finished', async () => {
+  document.querySelector = selector => selector.includes('#pwa-launch') ? {} : null;
+  const stop = startPwaUpdates({ baseUrl: './', buildId: 'old' }); await tick();
+  events.dispatchEvent(new Event('click')); await tick(); await tick();
+  expect(reload).not.toHaveBeenCalled();
+  document.querySelector = () => null;
+  events.dispatchEvent(new Event('click')); await tick();
+  expect(reload).toHaveBeenCalledOnce(); stop();
+});
 it('defers an update through a live meeting and unsent input until the next safe interaction', async () => {
   setPwaMeetingActive(true);
   const stop = startPwaUpdates({ baseUrl: './', buildId: 'old' }); await tick();
@@ -51,9 +61,22 @@ function worker() {
     self: { location: { origin: 'https://galaxy.test' }, registration: { scope: 'https://galaxy.test/dist/', showNotification }, clients: { matchAll: vi.fn(async () => [client]), openWindow: vi.fn() }, addEventListener: (name, handler) => { handlers[name] = handler; } },
     URL, Request, Response, caches: {}, fetch: vi.fn(),
   };
-  vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), context);
+  vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replaceAll('__GALAXY_BUILD_ID__', 'release-test'), context);
   return { handlers, showNotification, client, context };
 }
+it('preloads the versioned intro, video and poster for an installed app startup', async () => {
+  const { handlers, context } = worker();
+  const addAll = vi.fn(async () => {});
+  context.caches.open = vi.fn(async () => ({ addAll }));
+  context.self.skipWaiting = vi.fn();
+  let pending;
+  handlers.install({ waitUntil: value => { pending = value; } }); await pending;
+  const urls = addAll.mock.calls[0][0].map(request => request.url);
+  expect(urls).toContain('https://galaxy.test/dist/pwa-launch.js?build=release-test');
+  expect(urls).toContain('https://galaxy.test/dist/pwa-launch.css?build=release-test');
+  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch.mp4');
+  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-poster.webp');
+});
 it('displays a branded push with a stable tag and routes clicks only within the PWA scope', async () => {
   const { handlers, showNotification, client } = worker();
   const notice = { id: 'n1', type: 'DIRECT_MESSAGE', title: 'Elkin', body: 'Hello', actorId: 'owner', userId: 'member', url: 'https://evil.test' };

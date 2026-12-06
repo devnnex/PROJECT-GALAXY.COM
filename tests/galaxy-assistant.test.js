@@ -32,6 +32,25 @@ it('streams real deltas for navigation queries and validates all destination IDs
   expect(sent.messages.at(-1).content).toBe('¿Dónde veo mis resultados?');
 });
 
+it('uses relevant knowledge and more reasoning for arithmetic without adding model calls', async () => {
+  const h = harness();
+  await events(await h.handler(request({ messages: [{ role: 'user', content: 'Calcula el lotaje de XAUUSD con un ejemplo de 100 onzas por lote' }], section: 'galaxy-labs' })));
+  expect(h.fetcher).toHaveBeenCalledTimes(1);
+  const sent = JSON.parse(h.fetcher.mock.calls[0][1].body);
+  expect(sent.reasoning).toEqual({ enabled: true, effort: 'medium', exclude: true });
+  expect(sent.max_tokens).toBe(2200); expect(sent.messages[0].content).toContain('trading-sizing');
+  expect(sent.messages[0].content).toContain('0,02 lotes');
+});
+
+it('keeps simple section navigation fast and ignores forged ownership capabilities', async () => {
+  const h = harness();
+  await events(await h.handler(request({ messages: [{ role: 'user', content: 'Abre Galaxy Labs' }], section: 'meetings', capabilities: { labsOwnerIdentity: true } })));
+  const sent = JSON.parse(h.fetcher.mock.calls[0][1].body);
+  expect(sent.max_tokens).toBe(900); expect(sent.reasoning.effort).toBe('low');
+  expect(sent.messages[0].content).toContain('"labsOwnerIdentity":false');
+  expect(sent.response_format.json_schema.schema.properties.destinations.items.enum).toContain('galaxy-labs');
+});
+
 it('takes role and status from authenticated server data, ignoring client privileges', async () => {
   const h = harness(); const input = { messages: [{ role: 'user', content: 'Abre usuarios' }], role: 'ADMIN', status: 'ACTIVE' };
   await events(await h.handler(request(input)));

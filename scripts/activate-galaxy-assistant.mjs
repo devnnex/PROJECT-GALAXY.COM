@@ -25,7 +25,7 @@ export async function activateGalaxyAssistant({ token, openrouterKey, projectRef
   log('4/4 Desplegando Galaxy IA con respuestas en streaming...');
   const form = new FormData();
   form.set('metadata', JSON.stringify({ name: 'galaxy-assistant', entrypoint_path: 'index.ts', verify_jwt: false }));
-  for (const name of ['index.ts', 'handler.js', 'protocol.js', 'knowledge.js', 'context.js']) {
+  for (const name of ['index.ts', 'handler.js', 'protocol.js', 'knowledge.js', 'sections.js', 'knowledge-base.js', 'context.js']) {
     form.append('file', new Blob([await readFile(new URL(`../supabase/functions/galaxy-assistant/${name}`, import.meta.url), 'utf8')], { type: 'application/typescript' }), name);
   }
   await call('/functions/deploy?slug=galaxy-assistant', form, true);

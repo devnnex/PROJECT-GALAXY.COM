@@ -1,9 +1,9 @@
 let meetingActive = false;
-export const setPwaMeetingActive = (active) => { meetingActive = Boolean(active); };
+export const setPwaMeetingActive = (active) => { meetingActive = Boolean(active); if (typeof window !== 'undefined') window.__GALAXY_MEETING_ACTIVE__ = meetingActive; };
 export const setPwaMeetingState = ({ busy = false, joined = false, waiting = false }) => setPwaMeetingActive(busy || joined || waiting);
 
 function canReload() {
-  if (meetingActive || navigator.onLine === false || document.visibilityState !== 'visible' || document.querySelector('[role="dialog"],form[aria-busy="true"]')) return false;
+  if (meetingActive || navigator.onLine === false || document.visibilityState !== 'visible' || document.querySelector('#pwa-launch,[role="dialog"],form[aria-busy="true"]')) return false;
   return ![...document.querySelectorAll('form textarea,form input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])')]
     .some((input) => String(input.value || '').trim());
 }

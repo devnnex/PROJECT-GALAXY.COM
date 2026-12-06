@@ -159,7 +159,7 @@ it('shows the administrator seven accounts against the validated server capacity
   const adminConnections = Array.from({ length: 7 }, (_, index) => ({ ...admin.adminConnections[0], id: `member-${index}`, login: String(10001 + index), username: `Member ${index}` }));
   const html = adminView({ email: 'elkin56ty@gmail.com' }, { canAdmin: true }, { adminState: { ...admin, capacity: 7, occupied: 7, available: 0, adminConnections } });
   expect(html).toContain('7 / 7');
-  expect(html.match(/class="gl-admin-account"/g)).toHaveLength(7);
+  expect(html.match(/class="gl-admin-account(?: [^"]*)?"/g)).toHaveLength(7);
   expect(html).not.toContain('/ 2');
 });
 

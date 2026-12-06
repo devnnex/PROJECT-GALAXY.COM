@@ -8,5 +8,8 @@ html.pwa-launching #pwa-launch.is-leaving{opacity:0;pointer-events:none}
 #pwa-launch .pwa-progress{width:90px;height:2px;background:#202024;overflow:hidden;border-radius:2px}
 #pwa-launch .pwa-progress:after{content:"";display:block;width:40%;height:100%;background:#ddd;animation:pwa-progress 1.4s ease-in-out infinite}
 #pwa-launch .pwa-sound{position:absolute;right:20px;top:max(20px,env(safe-area-inset-top));padding:10px 12px;border:1px solid #ffffff24;border-radius:24px;background:#ffffff09;color:#c5c5cc;font:inherit;font-size:11px;cursor:pointer}
+#pwa-launch .pwa-replay,#pwa-launch .pwa-skip{min-height:40px;padding:10px 18px;border:1px solid #ffffff2b;border-radius:11px;background:#ffffff0c;color:#eee;font:500 12px 'DM Sans',sans-serif;cursor:pointer}
+#pwa-launch .pwa-skip{border-color:transparent;background:none;color:#999;font-size:11px}
+#pwa-launch [hidden]{display:none!important}#pwa-launch button:focus-visible{outline:2px solid #d3c2ee;outline-offset:4px}
 @keyframes pwa-progress{from{transform:translateX(-100%)}to{transform:translateX(350%)}}
-@media(prefers-reduced-motion:reduce){#pwa-launch video{visibility:hidden}#pwa-launch .pwa-progress:after{animation:none;width:100%}html.pwa-launching #pwa-launch{transition:none}}
+@media(prefers-reduced-motion:reduce){#pwa-launch .pwa-progress:after{animation:none;width:100%}html.pwa-launching #pwa-launch{transition:none}}

@@ -19,4 +19,6 @@ node scripts/deploy-calendar-scheduling.mjs
 
 También está incorporado en `supabase/schema.sql`. La migración debe aplicarse antes de publicar el cliente que envía los argumentos nuevos.
 
-La PWA incorpora el video local `public/galaxy-launch.mp4` en blanco sobre negro antes de cargar React. Espera la finalización del video y la señal `galaxy:app-ready`; una falla de reproducción no bloquea la aplicación. Solo aparece en modo instalado. Respeta movimiento reducido y ofrece activar el sonido cuando el navegador impide reproducir audio automáticamente. El tono se sintetiza al finalizar el video.
+La PWA incorpora el video local `public/galaxy-launch.mp4` en blanco sobre negro antes de cargar React. Espera la finalización real del video y la señal `galaxy:app-ready`, en cualquier orden: cargar rápido la cuenta no acorta la presentación. El video y su poster se guardan en la caché de la aplicación. Un rechazo de autoplay ofrece Reproducir presentación; un problema de medios ofrece reintento y Continuar, sin declarar automáticamente que el video terminó. Movimiento reducido permite omitirlo expresamente. El tono se sintetiza al finalizar, con Activar sonido si el navegador exige un gesto.
+
+Solo aparece en modo instalado. Se reproduce de nuevo al restaurar una página desde bfcache o regresar tras al menos un minuto en segundo plano, siempre que no haya una reunión activa ni un diálogo abierto. El actualizador automático no recarga mientras está visible la presentación.

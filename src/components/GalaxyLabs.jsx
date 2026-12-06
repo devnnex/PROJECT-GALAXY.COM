@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Atom, BarChart3, Bot, Check, CircleCheck, Cog, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
+import { ArrowRight, Atom, BarChart3, Bot, Check, CircleCheck, Clock3, Cog, Eye, EyeOff, FlaskConical, KeyRound, LoaderCircle, LockKeyhole, Pause, Play, PlugZap, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
 import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import LabsCredentialCorrection from './LabsCredentialCorrection';
@@ -12,6 +12,7 @@ import '../galaxy-labs.css';
 import '../galaxy-labs-navigation.css';
 import '../galaxy-labs-slots.css';
 import '../galaxy-labs-consent.css';
+import '../galaxy-labs-accounts.css';
 
 function useServerClock(state) {
   const anchor = useRef({ state: null, server: Date.now(), local: Date.now() });
@@ -205,15 +206,13 @@ function AdminAccount({ connection, state, now, busy, stale, onDisconnect, onSet
   const presentation = stale ? { label: 'Estado sin verificar', tone: 'pending' } : labsConnectionState({ ...state, connection }, now);
   const duration = Number(minutes), valid = Number.isInteger(duration) && duration >= 1 && duration <= 43200;
   const real = connection.accountType === 'real';
-  return <article className="gl-admin-account">
+  return <article className={`gl-admin-account tone-${presentation.tone}`}>
     {!compactIdentity && <><div className="gl-admin-account-head"><div className="gl-admin-avatar" aria-hidden="true">{String(connection.username || connection.name || connection.email || '?').slice(0, 1).toUpperCase()}</div><div className="gl-admin-identity"><strong>{connection.username || connection.name || 'Miembro Galaxy'}</strong><span>{connection.email || 'Sin correo disponible'}</span></div><span className={`gl-mode-badge ${real ? 'real' : ''}`}>{real ? 'REAL' : 'DEMO'}</span></div>
     <div className="gl-admin-account-details"><div><small>Cuenta MT5</small><strong>{connection.login}</strong><span>{real ? 'DerivSVG-Server' : 'Deriv-Demo'} · XAUUSD / M5</span></div><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.label}</span></div></>}
     <LabsCountdown connection={connection} now={now} stale={stale} />
     {connection.expiresAt && !stale && ['pending', 'provisioning', 'reconnecting'].includes(presentation.key) && labsRemainingSeconds(connection, now) > 0 && <p className="gl-admin-expiry-note">Tiempo guardado; esperando confirmación del controlador.</p>}
     {labsRemainingSeconds(connection, now) === 0 && <p className="gl-admin-expiry-note">{presentation.key === 'paused' ? 'Pausa confirmada por el servidor.' : 'Pausa pendiente de confirmación del servidor.'} La gestión del stop y del trailing continúa.</p>}
-    <form className="gl-admin-duration" onSubmit={(event) => { event.preventDefault(); if (valid && !stale && !busy) onSetExpiry(connection.id, duration * 60); }}><label htmlFor={expiryInput}>Asignar tiempo desde ahora <small>Minutos · máximo 30 días</small></label><div><input id={expiryInput} type="number" min="1" max="43200" step="1" required value={minutes} onChange={(event) => setMinutes(event.target.value)} disabled={busy || stale} /><button className="gl-secondary-action" type="submit" disabled={busy || stale || !valid}>Aplicar tiempo</button></div></form>
-    <div className="gl-admin-account-actions"><button className="gl-disconnect-action" type="button" disabled={busy || stale || !connection.expiresAt} onClick={() => onSetExpiry(connection.id, null)}>Quitar límite de tiempo</button><button className="gl-disconnect-action" type="button" disabled={busy || stale || connection.desiredState === 'disconnected'} onClick={() => onDisconnect(connection)}><Unplug size={14} />Desconectar {connection.login}</button></div>
-    <p className="gl-admin-time-note">Cambiar el tiempo no reanuda las entradas de una cuenta pausada.</p>
+    <div className="gl-admin-card-controls"><details className="gl-admin-time-editor"><summary><Clock3 size={14} /><span>Gestionar tiempo</span><span className="gl-admin-expand" aria-hidden="true">+</span></summary><div className="gl-admin-time-content"><form className="gl-admin-duration" onSubmit={(event) => { event.preventDefault(); if (valid && !stale && !busy) onSetExpiry(connection.id, duration * 60); }}><label htmlFor={expiryInput}>Asignar tiempo desde ahora <small>Minutos · máximo 30 días</small></label><div><input id={expiryInput} type="number" min="1" max="43200" step="1" required value={minutes} onChange={(event) => setMinutes(event.target.value)} disabled={busy || stale} /><button className="gl-secondary-action" type="submit" disabled={busy || stale || !valid}>Aplicar tiempo</button></div></form><button className="gl-admin-clear-time" type="button" disabled={busy || stale || !connection.expiresAt} onClick={() => onSetExpiry(connection.id, null)}>Quitar límite de tiempo</button><p className="gl-admin-time-note">Cambiar el tiempo no reanuda las entradas de una cuenta pausada.</p></div></details><button className="gl-admin-disconnect" type="button" disabled={busy || stale || connection.desiredState === 'disconnected'} aria-label={`Desconectar ${connection.login}`} onClick={() => onDisconnect(connection)}><Unplug size={13} /><span>Desconectar</span></button></div>
   </article>;
 }
 

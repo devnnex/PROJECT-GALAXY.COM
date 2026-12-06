@@ -21,6 +21,7 @@ import './galaxy-store.css';
 import './community-tools.css';
 import './browser-compat.css';
 import './premium-interface.css';
+import './meeting-lobby.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode><App /></React.StrictMode>,
