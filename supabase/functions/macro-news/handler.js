@@ -1,0 +1,76 @@
+import { readBoundedJson, workerAuthorized } from '../galaxy-labs/protocol.js';
+
+const eventFields = ['event_id','event_group_id','event_type','event_name','country','currency','reference_period','source_name','source_url','source_uid','source_timezone','scheduled_at_utc','scheduled_at_new_york','scheduled_at_bogota','scheduled_at_broker','execution_at_utc','execution_at_bogota','daylight_saving_active','verification_status','last_verified_at','trading_allowed','trading_strategy','execution_status','previous_value','forecast_value','actual_value','revised_previous_value','order_ticket','audit_log'];
+const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit'];
+const families = new Set(['US_NFP','US_CPI','US_PPI','US_FOMC','US_FOMC_MINUTES']);
+const tradingFamilies = new Set(['US_NFP','US_CPI','US_PPI']);
+const states = new Set(['SCHEDULED','VERIFIED','ARMED','VALIDATING','SUBMITTING','PENDING','TRIGGERED','PRE_NEWS_TRIGGER','EXPIRED','CANCELLED','BLOCKED','SKIPPED','ERROR','COMPLETED']);
+const select = (object, fields) => Object.fromEntries(fields.filter(key => Object.hasOwn(object, key)).map(key => [key, object[key]]));
+
+export function validateMacroSync(body, now = Date.now()) {
+  if (!Array.isArray(body.events) || body.events.length > 100 || !Array.isArray(body.reports) || body.reports.length > 9 || Math.abs(now - Date.parse(body.asOf)) > 90000 || !Number.isFinite(Date.parse(body.asOf))) throw Error('INVALID_REQUEST');
+  const events = body.events.map(raw => {
+    if (!raw || typeof raw !== 'object') throw Error('INVALID_REQUEST');
+    const e = select(raw, eventFields);
+    let source; try { source = new URL(e.source_url); } catch { throw Error('INVALID_REQUEST'); }
+    if (!families.has(e.event_type) || e.country !== 'US' || e.currency !== 'USD' || typeof e.event_id !== 'string' || !/^[A-Za-z0-9:_-]{3,100}$/.test(e.event_id)
+      || typeof e.event_name !== 'string' || e.event_name.length > 180 || source.protocol !== 'https:' || source.username || source.password
+      || !(tradingFamilies.has(e.event_type) ? source.hostname === 'www.bls.gov' && source.pathname.startsWith('/schedule/') : source.hostname === 'www.federalreserve.gov')
+      || !Number.isFinite(Date.parse(e.scheduled_at_utc)) || !Number.isFinite(Date.parse(e.last_verified_at)) || Date.parse(e.last_verified_at) > now + 5000
+      || typeof e.trading_allowed !== 'boolean' || (e.trading_allowed && (!tradingFamilies.has(e.event_type) || e.verification_status !== 'VERIFIED'))
+      || (e.audit_log && (!Array.isArray(e.audit_log) || e.audit_log.length > 20))) throw Error('INVALID_REQUEST');
+    // This calendar transport has no authorized actual/consensus provider.
+    for (const key of ['previous_value','forecast_value','actual_value','revised_previous_value']) if (e[key] != null) throw Error('INVALID_REQUEST');
+    return e;
+  });
+  if (new Set(events.map(e => e.event_id)).size !== events.length) throw Error('INVALID_REQUEST');
+  const reports = body.reports.map(raw => {
+    if (!raw || typeof raw !== 'object') throw Error('INVALID_REQUEST');
+    const r = select(raw, reportFields);
+    if (!/^(owner-(demo|real)|slot-[1-7])$/.test(r.target) || !states.has(r.state) || !/^[A-Z0-9_]{1,100}$/.test(r.reason)
+      || !Number.isInteger(r.asOf) || Math.abs(now / 1000 - r.asOf) > 30
+      || ![0,2].includes(r.mode) || !Number.isInteger(r.brokerOffset) || Math.abs(r.brokerOffset) > 64800
+      || typeof r.traditionalBlocked !== 'boolean' || typeof r.simulation !== 'boolean'
+      || typeof r.ticket !== 'string' || !/^\d{1,20}$/.test(r.ticket)
+      || (r.target.startsWith('slot-') && !/^[0-9a-f-]{36}$/.test(r.connectionId || ''))
+      || (r.audit && (!Array.isArray(r.audit) || r.audit.length > 80))) throw Error('INVALID_REQUEST');
+    for (const key of ['ask','bid','entry']) if (r[key] !== null && (!Number.isFinite(r[key]) || r[key] <= 0)) throw Error('INVALID_REQUEST');
+    return r;
+  });
+  return { events, reports, asOf: body.asOf };
+}
+
+export function createMacroHandler({ authenticate, userRpc, adminRpc, workerToken, crypto: cryptoApi = globalThis.crypto, now = () => Date.now(), fetcher = fetch, allowedOrigins = ['https://devnnex.github.io','http://localhost:5173','http://127.0.0.1:5173'] }) {
+  return async request => {
+    const origin = request.headers.get('origin');
+    const headers = { 'Content-Type':'application/json', 'Cache-Control':'no-store', Vary:'Origin', 'Access-Control-Allow-Headers':'authorization,x-client-info,apikey,content-type,x-galaxy-labs-worker', 'Access-Control-Allow-Methods':'POST,OPTIONS', ...(allowedOrigins.includes(origin) ? {'Access-Control-Allow-Origin':origin} : {}) };
+    const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers});
+    if (origin && !allowedOrigins.includes(origin)) return json({error:'ACCESS_DENIED'},403);
+    if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
+    if (request.method !== 'POST') return json({error:'INVALID_REQUEST'},405);
+    try {
+      const body = await readBoundedJson(request, 131072);
+      if (body?.action === 'official-source') {
+        if (!await workerAuthorized(request.headers.get('x-galaxy-labs-worker') || '', workerToken?.() || '', cryptoApi)) return json({error:'AUTH_REQUIRED'},401);
+        // Fixed public government resources only; never fetch an arbitrary supplied URL.
+        const sources = { ics:'https://www.bls.gov/schedule/news_release/bls.ics', US_NFP:'https://www.bls.gov/schedule/news_release/empsit.htm', US_CPI:'https://www.bls.gov/schedule/news_release/cpi.htm', US_PPI:'https://www.bls.gov/schedule/news_release/ppi.htm' };
+        if (!Object.hasOwn(sources,body.source)) return json({error:'INVALID_REQUEST'},400);
+        const response = await fetcher(sources[body.source],{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'User-Agent':'GalaxyMacroCalendar/1.0'}});
+        if (!response.ok) return json({error:'OFFICIAL_SOURCE_UNAVAILABLE'},503);
+        const text = await response.text();
+        if (text.length>2000000) return json({error:'OFFICIAL_SOURCE_UNAVAILABLE'},503);
+        return json({body:text,sourceUrl:sources[body.source],fetchedAt:new Date(now()).toISOString()});
+      }
+      if (body?.action === 'sync') {
+        if (!await workerAuthorized(request.headers.get('x-galaxy-labs-worker') || '', workerToken?.() || '', cryptoApi)) return json({error:'AUTH_REQUIRED'},401);
+        const data = validateMacroSync(body, now());
+        return json(await adminRpc('ingest_macro_news',{p_events:data.events,p_reports:data.reports,p_as_of:data.asOf}));
+      }
+      if (body?.action !== 'status') return json({error:'INVALID_REQUEST'},400);
+      const authorization=request.headers.get('authorization') || '';
+      let profile; try { profile = await authenticate(authorization); } catch { return json({error:'AUTH_REQUIRED'},401); }
+      if (!profile || profile.status !== 'ACTIVE' || profile.isGuest || profile.is_guest) return json({error:'ACCESS_DENIED'},403);
+      return json(await userRpc(authorization,'get_macro_news',{}));
+    } catch (error) { return json({error:error.message === 'INVALID_REQUEST' ? 'INVALID_REQUEST':'SERVICE_UNAVAILABLE'},error.message === 'INVALID_REQUEST'?400:503); }
+  };
+}

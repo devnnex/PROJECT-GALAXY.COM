@@ -5,6 +5,7 @@ import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import LabsCredentialCorrection from './LabsCredentialCorrection';
 import LabsLotSize from './LabsLotSize';
 import LabsRealRiskRules from './LabsRealRiskRules';
+import MacroNewsDashboard from './MacroNewsDashboard';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import { lockAppScroll } from '../services/lock-app-scroll';
@@ -333,7 +334,7 @@ export default function GalaxyLabs({ user }) {
   const views = [
     ['laboratory', visibleState?.connection ? 'Mi cuenta' : 'Conectar', PlugZap],
     ...(visibleState?.connection ? [['results', 'Mis resultados', BarChart3]] : []),
-    ['capacity', 'Cupos', Bot], ['guide', 'Cómo funciona', FlaskConical],
+    ['capacity', 'Cupos', Bot], ['macro', 'Macro News', Clock3], ['guide', 'Cómo funciona', FlaskConical],
     ...(adminAllowed ? [['administration', 'Cuentas', ShieldCheck], ['analytics', 'Analytics', BarChart3]] : []),
   ];
   const activeView = views.some(([id]) => id === view) ? view : 'laboratory';
@@ -353,6 +354,7 @@ export default function GalaxyLabs({ user }) {
     {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
     {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
     <div id={`gl-panel-${activeView}`} role="tabpanel" tabIndex={0} aria-labelledby={`gl-tab-${activeView}`}>
+      {activeView === 'macro' && <MacroNewsDashboard />}
       {activeView === 'laboratory' && <div className="gl-focused-workspace">{!visibleState?.connection && <div className="gl-quick-steps" aria-label="Pasos para conectar"><span className="current"><i>01</i>Conecta tu cuenta</span><span><i>02</i>Verifica el bot</span><span><i>03</i>Consulta resultados</span></div>}<LabsAccountPanel state={visibleState} loading={loading} stale={stale} busy={busy} accountKey={user?.id} now={now} onConnect={(payload) => action('connect', payload)} onAction={requestAction} onRefresh={() => watcher.current?.refresh()} /></div>}
       {activeView === 'capacity' && <LabsCapacity state={visibleState} user={user} adminState={owner === user?.id ? adminState : null} adminStale={adminStale} loading={loading} stale={stale} busy={busy} now={now} onInspect={setSlotDetails} />}
       {activeView === 'guide' && <section className="gl-protocol-card"><span className="gl-card-eyebrow"><Atom size={15} /> EL PROTOCOLO LABS</span><h2>Una conexión.<br />Tres comprobaciones.</h2><ol><li><span>01</span><div><strong>Tu cuenta, verificada</strong><p>Confirmamos el tipo de cuenta, su servidor y los permisos para operar.</p></div></li><li><span>02</span><div><strong>El bot, preparado</strong><p>Cargamos la estrategia de XAUUSD M5 en tu entorno independiente.</p></div></li><li><span>03</span><div><strong>La ejecución, confirmada</strong><p>Solo mostramos “Bot operativo” con una confirmación reciente del servidor.</p></div></li></ol><button className="gl-primary-action" onClick={() => selectView('laboratory')}>Ir a mi cuenta<ArrowRight size={17} /></button></section>}

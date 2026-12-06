@@ -20,8 +20,22 @@ export async function loadAssistantContext({ input, rpc, now = new Date() }) {
   const timeZone = assistantTimeZone(input.timeZone);
   const today = dateInZone(now, timeZone);
   const tomorrow = new Date(`${today}T12:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  const context = { now: new Date(now).toISOString(), timeZone, today, tomorrow: tomorrow.toISOString().slice(0, 10), calendarState: 'not_requested', events: [] };
+  let context = { now: new Date(now).toISOString(), timeZone, today, tomorrow: tomorrow.toISOString().slice(0, 10), calendarState: 'not_requested', events: [] };
   const recent = input.messages.filter(({ role }) => role === 'user').slice(-3).map(({ content }) => content).join(' ');
+  if (/noticia|macro|\bnfp\b|\bcpi\b|\bppi\b|fomc|inflaci[oó]n|payroll|buy.?stop|news|publication|publicaci[oó]n/i.test(recent)) {
+    context.macroNews = { state: 'unavailable', timeZone: 'America/Bogota' };
+    if (rpc) try {
+      const result = await rpc('get_macro_news', {});
+      if (result.error || !Array.isArray(result.data?.events) || !Array.isArray(result.data?.reports)) throw Error('UNAVAILABLE');
+      const current = new Date(now).getTime();
+      const events = result.data.events.filter(e => Number.isFinite(Date.parse(e.scheduled_at_utc)))
+        .sort((a,b) => Date.parse(a.scheduled_at_utc)-Date.parse(b.scheduled_at_utc));
+      context.macroNews = { state: 'ready', timeZone: 'America/Bogota', strategy: result.data.strategy,
+        events: events.filter(e => Date.parse(e.scheduled_at_utc) >= current - 86400000).slice(0, 10),
+        reports: result.data.reports.map(r => ({ ...r, fresh: r.fresh === true && Math.abs(current/1000-r.asOf) <= 30,
+          quoteFresh: r.fresh === true && Math.abs(current/1000-r.asOf) <= 30 && Math.abs(current/1000-r.quoteTime) <= 3 })) };
+    } catch { /* Explicit unavailable state prevents invented economic/EA data. */ }
+  }
   if (!/reuni[oó]n|reuniones|calendario|agenda|sesi[oó]n|evento|ma[nñ]ana|meeting|tomorrow|schedule|calendar|pr[oó]xima|esta tarde/i.test(recent)) return context;
   if (!rpc) return { ...context, calendarState: 'unavailable' };
   const from = new Date(new Date(now).getTime() - 7 * 86400000);

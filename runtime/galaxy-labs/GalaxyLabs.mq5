@@ -1,6 +1,7 @@
 // Galaxy Labs community-only runtime. The original strategy is a private build dependency.
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
+bool NewsTraditionalAllowed();
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -9,6 +10,8 @@ bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double st
 #undef OnTick
 #undef OnDeinit
 #include "RealRiskPolicy.mqh"
+bool NewsOriginalRisk(double lots,double price,double stop);
+#include "NewsEngine.mqh"
 
 input long LabsExpectedLogin=0;
 input int LabsAccountMode=0; // 0=demo, 2=real; server is fixed for each mode.
@@ -43,7 +46,12 @@ bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
    // Recheck the chosen volume after the search, immediately before order submission.
-   return !LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop);
+   return NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop));
+}
+
+bool NewsOriginalRisk(double lots,double price,double stop)
+{
+   return LabsAcceptLot(ORDER_TYPE_BUY,lots,price,stop);
 }
 
 struct LabsMetrics
@@ -387,6 +395,7 @@ void OnTimer()
 {
    LabsReadControl();
    LabsInitialize();
+   if(labsInitialized && LabsIdentity()) NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
    if(!LabsEntryEnabled()) labsWasEnabled=false;
    if(labsInitialized && (TimeGMT()-labsAnalyticsLast>=30 || labsAnalyticsVersion!=labsCommandVersion)) LabsAnalytics();
    LabsHeartbeat();
@@ -395,7 +404,8 @@ void OnTimer()
 void OnTick()
 {
    if(!labsInitialized || !LabsIdentity()) return;
-   bool enabled=LabsEntryEnabled();
+   NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
+   bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed();
    if(enabled && !labsWasEnabled) ultimaBarra=0;
    labsWasEnabled=enabled;
    if(enabled) { LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado); GalaxyOriginalOnTick(); }

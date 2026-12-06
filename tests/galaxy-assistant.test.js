@@ -128,7 +128,7 @@ it('aborts the provider when the browser cancels the response stream', async () 
 
 it('grounds trading and navigation in actual capabilities and rejects malformed model output', () => {
   const sections = assistantSections(member), prompt = assistantSystemPrompt(sections, 'pnl', 'es');
-  expect(prompt).toContain('PNL / Profit'); expect(prompt).toContain('especificación del contrato'); expect(prompt).toContain('No tienes acceso a cotizaciones');
+  expect(prompt).toContain('PNL / Profit'); expect(prompt).toContain('especificación del contrato'); expect(prompt).toContain('Fuera de ese contexto no tienes noticias, cotizaciones');
   expect(() => parseAssistantResult('{"answer":""}', sections)).toThrow();
   expect(() => validateAssistantInput({ messages: [{ role: 'tool', content: 'untrusted' }] })).toThrow();
 });

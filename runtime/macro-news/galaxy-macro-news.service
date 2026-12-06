@@ -1,0 +1,23 @@
+[Unit]
+Description=Galaxy official macro calendar and private MT5 local feeds
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/galaxy-labs/worker.env
+Environment=GALAXY_MACRO_ENDPOINT=https://xdsqtuubsptpzwadecha.supabase.co/functions/v1/macro-news
+ExecStart=/usr/bin/python3 /opt/galaxy-macro-news/service.py
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=192M
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

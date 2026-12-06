@@ -1,0 +1,53 @@
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, ShieldCheck } from 'lucide-react';
+import { loadMacroNews, MACRO_LABELS, MACRO_STATES, macroReason, macroCountdown, macroDate, macroTime, freshMacroReport, macroQuote } from '../services/macro-news';
+import { watchVisibleResource } from '../services/visible-refresh';
+import '../macro-news.css';
+
+const money=value=>value===null||!Number.isFinite(value)?'—':value.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:3});
+const targetLabel=target=>target==='owner-demo'?'Principal · Demo':target==='owner-real'?'Principal · Real':`Labs · ${target.replace('slot-','Cuenta ')}`;
+
+export default function MacroNewsDashboard() {
+  const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[local,setLocal]=useState(Date.now());
+  const [selected,setSelected]=useState(''),[month,setMonth]=useState(''),[filter,setFilter]=useState('all'),[account,setAccount]=useState('');
+  useEffect(()=>{const clock=setInterval(()=>setLocal(Date.now()),1000);const watcher=watchVisibleResource({interval:15000,load:loadMacroNews,onData:data=>{setSnapshot(data);setError('');},onError:()=>setError('La sincronización no está disponible. Los estados anteriores requieren verificación.')});return()=>{clearInterval(clock);watcher.stop();};},[]);
+  const now=snapshot?Date.parse(snapshot.serverNow)+local-snapshot.receivedAt:local;
+  const today=macroDate(now),activeMonth=month||today.slice(0,7),activeDay=selected||today;
+  const events=(snapshot?.events||[]).filter(e=>filter==='all'||(filter==='operable'?['US_NFP','US_CPI','US_PPI'].includes(e.event_type):e.event_type===filter));
+  const dayEvents=events.filter(e=>macroDate(e.scheduled_at_utc)===activeDay);
+  const next=events.find(e=>Date.parse(e.scheduled_at_utc)>=now&&e.verification_status!=='CANCELLED');
+  const focus=dayEvents[0]||(!selected?next:null);
+  const reports=snapshot?.reports||[],report=reports.find(r=>r.target===account)||reports[0];
+  const fresh=!error&&freshMacroReport(report,now),ask=!error?macroQuote(report,now):null;
+  const confirmed=fresh&&report?.state==='PENDING'&&report.ticket!=='0';
+  const grid=useMemo(()=>{const [year,month]=activeMonth.split('-').map(Number);const first=new Date(Date.UTC(year,month-1,1,12));const offset=(first.getUTCDay()+6)%7;return Array.from({length:42},(_,i)=>{const d=new Date(first);d.setUTCDate(1+i-offset);return {key:d.toISOString().slice(0,10),day:d.getUTCDate(),current:d.getUTCMonth()===month-1};});},[activeMonth]);
+  function moveMonth(amount){const d=new Date(`${activeMonth}-01T12:00:00Z`);d.setUTCMonth(d.getUTCMonth()+amount);setMonth(d.toISOString().slice(0,7));setSelected('');}
+  function selectEvent(event){const date=macroDate(event.scheduled_at_utc);setSelected(date);setMonth(date.slice(0,7));}
+  function exportHistory(){const data={exportedAt:new Date(now).toISOString(),events:snapshot?.events||[],reports:snapshot?.reports||[]};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='galaxy-macro-news.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  return <section className="mn-dashboard" aria-label="XAUUSD Macro News Engine">
+    <header className="mn-heading"><div><span className="mn-eyebrow">GALAXY / MACRO INTELLIGENCE</span><h2>El tiempo importa.</h2><p>Noticias oficiales. Horario de Colombia. Ejecución verificable.</p></div><span className="mn-strategy"><ShieldCheck size={15}/> News Breakout · Long Only</span></header>
+    {error&&<p role="alert" className="mn-notice">{error}</p>}
+    {!snapshot&&!error&&<p role="status">Consultando fuentes sincronizadas…</p>}
+    <div className="mn-layout"><aside className="mn-sidebar"><div className="mn-month"><button aria-label="Mes anterior" onClick={()=>moveMonth(-1)}><ChevronLeft size={17}/></button><label><span className="sr-only">Mes y año</span><input aria-label="Mes y año" type="month" value={activeMonth} onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){setMonth(e.target.value);setSelected('');}}}/></label><button aria-label="Mes siguiente" onClick={()=>moveMonth(1)}><ChevronRight size={17}/></button></div>
+      <div className="mn-week" aria-hidden="true">{['L','M','X','J','V','S','D'].map((d,i)=><span key={i}>{d}</span>)}</div><div className="mn-days">{grid.map(day=>{const matching=events.filter(e=>macroDate(e.scheduled_at_utc)===day.key);return <button key={day.key} className={`${!day.current?'muted ':''}${day.key===activeDay?'selected':''}`} aria-label={`${day.key}, ${matching.length} eventos`} aria-pressed={day.key===activeDay} onClick={()=>setSelected(day.key)}><span>{day.day}</span><i className={matching.some(e=>e.trading_allowed)?'operable':matching.length?'informative':''}/></button>;})}</div>
+      <label className="mn-filter">Mostrar<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todas las noticias</option><option value="operable">NFP, CPI y PPI</option>{Object.entries(MACRO_LABELS).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><p className="mn-legend"><i/> Operable con riesgo aprobado <span>○ Solo informativo</span></p><button className="mn-today" onClick={()=>{setMonth(today.slice(0,7));setSelected(today);}}>Volver a hoy</button></aside>
+      <div className="mn-main"><div className="mn-day-heading"><h3>{new Intl.DateTimeFormat('es-CO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(`${activeDay}T12:00:00Z`))}</h3><span>America/Bogota · UTC−5</span></div>
+        <article className="mn-event"><div className="mn-event-top"><span className="mn-eyebrow">{dayEvents.length?'AGENDA DEL DÍA':'PRÓXIMA PUBLICACIÓN'}</span><span className="mn-pill">{focus?.trading_allowed?'NFP / CPI / PPI':'Informativo'}</span></div>
+          <h3>{focus?MACRO_LABELS[focus.event_type]:'Sin publicaciones para esta selección'}</h3><p>{focus?.event_name||'Selecciona otra fecha o consulta los próximos eventos.'}</p>
+          {focus&&<><div className="mn-countdown"><strong role="timer">{macroCountdown(focus.scheduled_at_utc,now)}</strong><span>{Date.parse(focus.scheduled_at_utc)>now?'para la publicación':'Publicación programada ya transcurrida'}</span></div>
+            <div className="mn-times"><div><span>Colombia</span><b>{macroTime(focus.scheduled_at_utc)}</b></div><div><span>Nueva York · {focus.daylight_saving_active?'EDT':'EST'}</span><b>{macroTime(focus.scheduled_at_utc,'America/New_York')}</b></div><div><span>UTC</span><b>{macroTime(focus.scheduled_at_utc,'UTC')}</b></div><div><span>Bróker {fresh?'':'· sin verificar'}</span><b>{fresh?macroTime(new Date(Date.parse(focus.scheduled_at_utc)+report.brokerOffset*1000).toISOString(),'UTC'):'—'}</b></div></div>
+            <div className="mn-event-foot"><span>{focus.verification_status==='VERIFIED'?'Fecha verificada':'Fecha pendiente de verificación'} · {macroTime(focus.last_verified_at)} · {macroDate(focus.last_verified_at)}</span><a href={focus.source_url} target="_blank" rel="noopener noreferrer">Fuente oficial <ExternalLink size={13}/></a></div>
+            {focus.trading_allowed?<p className="mn-rule">Preparación: {macroTime(focus.execution_at_utc)} Colombia · Ask + 10 USD de precio. Sujeta a validación de riesgo y bróker.</p>:<p className="mn-rule">Evento informativo. No autoriza órdenes ni cambios en otras estrategias.</p>}
+          </>}
+        </article>
+        {dayEvents.length>1&&<div className="mn-coincident">{dayEvents.slice(1).map(e=><p key={e.event_id}>{MACRO_LABELS[e.event_type]} · {macroTime(e.scheduled_at_utc)} · Máximo una orden por ventana.</p>)}</div>}
+        <div className="mn-runtime"><div className="mn-runtime-heading"><h3>Estado de ejecución</h3>{reports.length>1&&<select aria-label="Cuenta del motor" value={report?.target||''} onChange={e=>setAccount(e.target.value)}>{reports.map(r=><option key={r.target} value={r.target}>{targetLabel(r.target)}</option>)}</select>}</div>
+          <div className="mn-runtime-grid"><div><span>Motor</span><b>{!fresh?'Sin verificar':report.simulation?'Simulación':(MACRO_STATES[report.state]||'Sin verificar')}</b></div><div><span>Estrategia tradicional</span><b className={fresh&&report.traditionalBlocked?'mn-warning':''}>{fresh?(report.traditionalBlocked?'Pausa por protección':'Sin pausa por noticias'):'Sin verificar'}</b></div><div><span>Ask reciente</span><b>{money(ask)}</b></div><div><span>{confirmed?'Buy Stop confirmado':'Distancia de entrada'}</span><b>{confirmed?money(report.entry):'+ 10.00 USD'}</b></div></div>
+          <p>{fresh?macroReason(report.reason):'El estado del EA y sus cotizaciones necesitan confirmación reciente.'}{confirmed?` · Ticket ${report.ticket}`:''}</p>
+          <details><summary>Protección y configuración de riesgo</summary><p>Sin entradas tradicionales desde 30 minutos antes. Las posiciones del bot con neto estimado no negativo se cierran; las que estén en pérdida pueden recuperarse hasta 2 minutos antes. Reanudación: 1 hora después.</p><p>El lotaje procede de la cuenta o del EA tradicional. Las órdenes nuevas de noticias requieren SL, TP, vencimiento, spread y límites de pérdida aprobados en los parámetros de MT5. El chat no puede activar operaciones.</p></details>
+        </div>
+        <div className="mn-upcoming-heading"><h3>En el radar</h3><CalendarDays size={17}/></div><div className="mn-upcoming">{events.filter(e=>Date.parse(e.scheduled_at_utc)>now&&e.verification_status!=='CANCELLED').slice(0,6).map(e=><button key={e.event_id} onClick={()=>selectEvent(e)}><span className="mn-date-number">{macroDate(e.scheduled_at_utc).slice(-2)}<small>{new Intl.DateTimeFormat('es-CO',{timeZone:'America/Bogota',month:'short'}).format(new Date(e.scheduled_at_utc))}</small></span><span><b>{MACRO_LABELS[e.event_type]}</b><small>{macroTime(e.scheduled_at_utc)} · Colombia</small></span><ChevronRight size={16}/></button>)}</div>
+        <details className="mn-history"><summary>Historial y auditoría</summary><p>Las solicitudes no equivalen a órdenes ejecutadas. El ticket y el estado confirmado deben proceder del bróker.</p>{(report?.audit||[]).slice().reverse().slice(0,30).map((item,i)=><div key={i}><time>{macroTime(new Date(item.at*1000).toISOString())}</time> <b>{MACRO_STATES[item.state]||item.state}</b> <span>{macroReason(item.reason)}</span></div>)}{!report?.audit?.length&&<p>No hay registros disponibles para esta cuenta.</p>}<button onClick={exportHistory} disabled={!snapshot}>Exportar registros JSON</button></details>
+      </div></div>
+  </section>;
+}

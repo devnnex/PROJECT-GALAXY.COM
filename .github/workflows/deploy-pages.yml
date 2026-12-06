@@ -35,6 +35,13 @@ jobs:
         shell: pwsh
         run: ./runtime/galaxy-labs/test-real-risk.ps1
 
+      - name: Verify news guard and official calendar boundaries
+        run: python3 -m unittest discover -s runtime/macro-news -p 'test_*.py'
+
+      - name: Verify actual MQL news policy functions
+        shell: pwsh
+        run: ./runtime/macro-news/test-policy.ps1
+
       - name: Build production application
         run: npm run build
 
