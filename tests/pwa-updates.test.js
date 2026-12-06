@@ -74,8 +74,9 @@ it('preloads the versioned intro, video and poster for an installed app startup'
   const urls = addAll.mock.calls[0][0].map(request => request.url);
   expect(urls).toContain('https://galaxy.test/dist/pwa-launch.js?build=release-test');
   expect(urls).toContain('https://galaxy.test/dist/pwa-launch.css?build=release-test');
-  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch.mp4');
-  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-poster.webp');
+  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch.mp4?build=release-test');
+  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-poster.webp?build=release-test');
+  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-motion.svg?build=release-test');
 });
 it('displays a branded push with a stable tag and routes clicks only within the PWA scope', async () => {
   const { handlers, showNotification, client } = worker();

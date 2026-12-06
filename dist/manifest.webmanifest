@@ -4,7 +4,7 @@
   "description": "A private digital ecosystem for connection, creation and exchange.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#08070b",
+  "background_color": "#000000",
   "theme_color": "#08070b",
   "icons": [
     { "src": "./galaxy-notification.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
