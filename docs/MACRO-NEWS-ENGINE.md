@@ -38,9 +38,11 @@ up to tick size; execution is release minus 60 seconds. No late catch-up, Sell S
 market news entry, martingale or automatic re-entry. Uncertain submission consumes its
 authority until reconciled. No FOMC inference, no internet calls at submission time.
 
-Risk is deliberately incomplete in the supplied specification. New news trades start
-in simulation; live trading requires a complete approved policy, broker checks, SL/TP,
-expiry, loss/spread/clock/quote limits and explicit permission. This does not disable
+Approved exit update: NFP TP is USD30 of instrument price movement from the actual
+fill; CPI/PPI TP is USD15. News SL is explicitly zero; this does not alter traditional
+stops. Pending expiry is 120 seconds after publication and never expires an open position.
+New news trades retain simulation; live trading requires the remaining approved policy,
+broker checks, loss/spread/clock/quote limits and explicit permission. This does not disable
 the existing traditional real-account strategy outside the requested news windows.
 Owner confirmation: resume traditional trading 60 minutes after the publication in
 both demo and real. NewsFixedLots=0 inherits the account's configured original lot;
@@ -60,10 +62,25 @@ URLs and redirects are rejected. No commercial consensus source is configured.
 
 `NewsEngine.mqh` and `NewsPolicy.mqh` are used by the additive owner adapter
 `MacroNewsEA.mq5` and the existing Labs wrapper. All new news inputs remain separate
-from the private original's inputs. SL, TP, expiry, maximum spread and daily monetary
-loss have no approved defaults; simulation is on, news trading is off, demo-only is on.
-Risk uses broker calculations and the existing original/Labs risk acceptance gate.
+from the private original's inputs. Current defaults are NFP TP30, CPI/PPI TP15,
+SL0 and pending expiry120. Maximum spread and daily monetary loss remain unconfigured;
+simulation is on, news trading is off, demo-only is on. With a positive SL, risk uses
+broker calculations and the existing original/Labs risk acceptance gate. With no SL,
+percentage risk sizing is rejected and prospective stop risk is unknown, never zero.
+Inherited volume, volume-step rules, account margin-percentage and applicable Labs real
+USD capital floor still apply. The daily limit gates further entries based on recorded
+and floating losses; it cannot cap an unstopped position's eventual loss.
 The original traditional strategy continues outside the protected windows.
+
+Pending orders are preflighted with a prospective TP, then submitted without a TP so
+a gap cannot execute a target measured from the old pending level. A durable target
+sidecar is flushed before submission. OnTradeTransaction attaches/verifies TP from
+the actual position entry; ticks and timer reconcile/retry it, including after restart
+and after the release drops out of the current calendar feed. If the target is already
+reached, request and verify a position close. Broker disconnection, freeze/stops rules,
+liquidity and partial fills can delay or reject management; an exact exit is not promised.
+Only news magic positions with exclusively owned entry history are modified. The original
+SL is preserved if a user adds one manually. Pending expiry affects only pending orders.
 
 Order authority is an exclusive, flushed `FILE_COMMON` journal per account/symbol/release
 window. A consumed or uncertain attempt is never retried automatically. Pending orders,
@@ -116,7 +133,7 @@ source failure, while freshness rules prevent news submission with stale confirm
 Create `/var/lib/galaxy-macro-news/EMERGENCY_STOP` to block entries and cancel only this
 module's pending orders. Original SL/trailing management remains available. Remove it
 only after the fault has been reviewed. No automatic market exit of a news position is
-invented; its attached SL/TP policy remains in force.
+invented; its approved per-family TP remains managed and a manually added SL is preserved.
 
 Before restoring a binary, disable new entries and require fresh flat-account evidence.
 Private original binaries are in `/var/lib/galaxy-macro-backups/20261206-news-v1`.

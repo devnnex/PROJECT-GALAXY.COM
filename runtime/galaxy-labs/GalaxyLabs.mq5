@@ -11,6 +11,7 @@ bool NewsTraditionalAllowed();
 #undef OnDeinit
 #include "RealRiskPolicy.mqh"
 bool NewsOriginalRisk(double lots,double price,double stop);
+bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
 
 input long LabsExpectedLogin=0;
@@ -52,6 +53,13 @@ bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double st
 bool NewsOriginalRisk(double lots,double price,double stop)
 {
    return LabsAcceptLot(ORDER_TYPE_BUY,lots,price,stop);
+}
+bool NewsOriginalMargin(double margin)
+{
+   double available=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   return (!LabsUsesRealUsdPolicy() || AccountInfoDouble(ACCOUNT_EQUITY)>=40.0) &&
+      MathIsValidNumber(margin) && MathIsValidNumber(available) && margin>=0 && available>0 &&
+      MargenLibreMaxPct>0 && MargenLibreMaxPct<=100 && margin<=available*MargenLibreMaxPct/100.0;
 }
 
 struct LabsMetrics
@@ -410,6 +418,11 @@ void OnTick()
    labsWasEnabled=enabled;
    if(enabled) { LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado); GalaxyOriginalOnTick(); }
    else GestionarStops(); // Pause and lease expiry stop entries while preserving existing SL management.
+}
+
+void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeRequest &request,const MqlTradeResult &result)
+{
+   if(labsInitialized && LabsIdentity() && transaction.symbol==_Symbol) NewsOnTradeTransaction(transaction);
 }
 
 void OnDeinit(const int reason)

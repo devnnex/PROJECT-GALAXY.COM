@@ -1,7 +1,7 @@
 import { readBoundedJson, workerAuthorized } from '../galaxy-labs/protocol.js';
 
 const eventFields = ['event_id','event_group_id','event_type','event_name','country','currency','reference_period','source_name','source_url','source_uid','source_timezone','scheduled_at_utc','scheduled_at_new_york','scheduled_at_bogota','scheduled_at_broker','execution_at_utc','execution_at_bogota','daylight_saving_active','verification_status','last_verified_at','trading_allowed','trading_strategy','execution_status','previous_value','forecast_value','actual_value','revised_previous_value','order_ticket','audit_log'];
-const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit'];
+const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit','policy'];
 const families = new Set(['US_NFP','US_CPI','US_PPI','US_FOMC','US_FOMC_MINUTES']);
 const tradingFamilies = new Set(['US_NFP','US_CPI','US_PPI']);
 const states = new Set(['SCHEDULED','VERIFIED','ARMED','VALIDATING','SUBMITTING','PENDING','TRIGGERED','PRE_NEWS_TRIGGER','EXPIRED','CANCELLED','BLOCKED','SKIPPED','ERROR','COMPLETED']);
@@ -35,6 +35,13 @@ export function validateMacroSync(body, now = Date.now()) {
       || (r.target.startsWith('slot-') && !/^[0-9a-f-]{36}$/.test(r.connectionId || ''))
       || (r.audit && (!Array.isArray(r.audit) || r.audit.length > 80))) throw Error('INVALID_REQUEST');
     for (const key of ['ask','bid','entry']) if (r[key] !== null && (!Number.isFinite(r[key]) || r[key] <= 0)) throw Error('INVALID_REQUEST');
+    if (r.policy != null) {
+      r.policy=select(r.policy,['takeProfitNFPUSD','takeProfitCPIUSD','takeProfitPPIUSD','stopLossUSD','pendingExpirySeconds','riskConfigured']);
+      if (!['takeProfitNFPUSD','takeProfitCPIUSD','takeProfitPPIUSD'].every(key=>Number.isFinite(r.policy[key])&&r.policy[key]>0)
+        || !Number.isFinite(r.policy.stopLossUSD) || r.policy.stopLossUSD<0
+        || !Number.isInteger(r.policy.pendingExpirySeconds) || r.policy.pendingExpirySeconds<=0 || r.policy.pendingExpirySeconds>86400
+        || typeof r.policy.riskConfigured!=='boolean') throw Error('INVALID_REQUEST');
+    }
     return r;
   });
   return { events, reports, asOf: body.asOf };

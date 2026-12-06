@@ -18,4 +18,17 @@ double NewsRoundEntry(double ask,double tick)
    if(!MathIsValidNumber(ask) || !MathIsValidNumber(tick) || ask<=0 || tick<=0) return 0;
    return MathCeil((ask+10.0)/tick-1e-10)*tick;
 }
+double NewsTargetPrice(double executedEntry,double distance,double tick)
+{
+   if(!MathIsValidNumber(executedEntry) || !MathIsValidNumber(distance) || !MathIsValidNumber(tick) ||
+      executedEntry<=0 || distance<=0 || tick<=0) return 0;
+   return MathCeil((executedEntry+distance)/tick-1e-10)*tick;
+}
+bool NewsExitPolicyValid(double stopDistance,double nfpTarget,double cpiTarget,double ppiTarget,double riskPercent)
+{
+   return MathIsValidNumber(stopDistance) && MathIsValidNumber(nfpTarget) &&
+      MathIsValidNumber(cpiTarget) && MathIsValidNumber(ppiTarget) && MathIsValidNumber(riskPercent) &&
+      stopDistance>=0 && nfpTarget>0 && cpiTarget>0 && ppiTarget>0 &&
+      riskPercent>=0 && riskPercent<=100 && (stopDistance>0 || riskPercent==0);
+}
 #endif

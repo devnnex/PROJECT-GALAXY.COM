@@ -7,12 +7,19 @@
 #undef OnTick
 #undef OnDeinit
 bool NewsOriginalRisk(double lots,double price,double stop);
+bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
 bool newsTraditionalWasAllowed=false;
 
 bool NewsOriginalRisk(double lots,double price,double stop)
 {
    return LoteAceptable(ORDER_TYPE_BUY,lots,price,stop);
+}
+bool NewsOriginalMargin(double margin)
+{
+   double available=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   return MathIsValidNumber(margin) && MathIsValidNumber(available) && margin>=0 && available>0 &&
+      MargenLibreMaxPct>0 && MargenLibreMaxPct<=100 && margin<=available*MargenLibreMaxPct/100.0;
 }
 int OnInit()
 {
@@ -23,6 +30,10 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
 void OnTimer() { NewsPulse(magicEA,LoteDeseado,true); }
+void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeRequest &request,const MqlTradeResult &result)
+{
+   if(transaction.symbol==_Symbol) NewsOnTradeTransaction(transaction);
+}
 void OnTick()
 {
    NewsPulse(magicEA,LoteDeseado,true);

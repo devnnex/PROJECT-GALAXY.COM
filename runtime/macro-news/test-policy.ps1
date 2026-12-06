@@ -27,4 +27,17 @@ foreach($tick in @(0.01,0.1,0.25,1,2.5)) {
 foreach($value in @([double]::NaN,[double]::PositiveInfinity,0,-1)) {
  if([MacroNewsPolicy]::NewsRoundEntry($value,0.01) -ne 0){throw 'Invalid quote accepted'}
 }
-Write-Output 'MQL policy: 40 actual-function gate, exit, execution-window and tick cases passed.'
+foreach($distance in @(15.0,30.0)) {
+ foreach($entry in @(4250.0,4261.5,4298.31)) {
+  foreach($tick in @(0.01,0.25,2.5)) {
+   $target=[MacroNewsPolicy]::NewsTargetPrice($entry,$distance,$tick)
+   if($target -lt $entry+$distance-0.00000001 -or $target -ge $entry+$distance+$tick+0.00000001){throw 'Actual-fill target distance'}
+  }
+ }
+}
+if(-not [MacroNewsPolicy]::NewsExitPolicyValid(0,30,15,15,0)){throw 'Approved no-SL fixed/inherited lot policy rejected'}
+if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,15,15,1)){throw 'Percentage sizing without SL accepted'}
+if([MacroNewsPolicy]::NewsExitPolicyValid(-1,30,15,15,0)){throw 'Negative SL accepted'}
+if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,0,15,0)){throw 'Missing family TP accepted'}
+if([MacroNewsPolicy]::NewsExitPolicyValid(0,[double]::NaN,15,15,0)){throw 'Nonfinite TP accepted'}
+Write-Output 'MQL policy: 63 actual-function gate, exit, execution-window, no-SL and actual-fill target cases passed.'

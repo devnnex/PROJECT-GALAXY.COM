@@ -21,12 +21,13 @@ def stamp(value):
 
 
 def replay(events,ticks,policy):
-    required=['lots','tickSize','profitPerPriceUnitPerLot','stopLossUSD','takeProfitUSD',
+    required=['lots','tickSize','profitPerPriceUnitPerLot','stopLossUSD',
               'expirySeconds','maxSpreadUSD','commissionRoundTripPerLot','latencySeconds',
               'entrySlippageUSD','exitSlippageUSD','executionToleranceSeconds']
     if any(key not in policy or not isinstance(policy[key],(float,int)) or not math.isfinite(policy[key]) for key in required):
         raise ValueError('COMPLETE_EXPLICIT_SIMULATION_POLICY_REQUIRED')
-    if any(policy[k]<=0 for k in required[:7]) or any(policy[k]<0 for k in required[7:]) or policy['executionToleranceSeconds']>=60:
+    positive=['lots','tickSize','profitPerPriceUnitPerLot','expirySeconds','maxSpreadUSD']
+    if any(policy[k]<=0 for k in positive) or any(policy[k]<0 for k in required if k not in positive) or policy['executionToleranceSeconds']>=60:
         raise ValueError('INVALID_POLICY')
     if any('known_at_utc' not in e or 'source_url' not in e or not e.get('historical_snapshot') for e in events):
         raise ValueError('POINT_IN_TIME_HISTORICAL_CALENDAR_REQUIRED')
@@ -36,6 +37,9 @@ def replay(events,ticks,policy):
     windows=set();outcomes=[];busy_until=float('-inf')
     for event in sorted(events,key=lambda e:stamp(e['scheduled_at_utc'])):
         if event.get('event_type') not in FAMILIES or not event.get('trading_allowed'):continue
+        target_distance=policy.get('takeProfitByFamily',{}).get(event['event_type'],policy.get('takeProfitUSD'))
+        if not isinstance(target_distance,(int,float)) or not math.isfinite(target_distance) or target_distance<=0:
+            raise ValueError('EXPLICIT_FAMILY_TARGET_REQUIRED')
         release=stamp(event['scheduled_at_utc']);execution=release-60
         if stamp(event['known_at_utc'])>execution:raise ValueError('LOOKAHEAD_CALENDAR_REJECTED')
         if release in windows:continue
@@ -48,7 +52,8 @@ def replay(events,ticks,policy):
         ask=float(quote['ask']);bid=float(quote['bid'])
         if ask-bid>policy['maxSpreadUSD']:row.update(state='BLOCKED',reason='SPREAD');continue
         level=math.ceil((ask+10)/policy['tickSize']-1e-10)*policy['tickSize']
-        stop=level-policy['stopLossUSD'];take=level+policy['takeProfitUSD']
+        stop=level-policy['stopLossUSD'] if policy['stopLossUSD']>0 else None
+        take=None
         row.update(state='PENDING',entryRequested=level)
         active=[t for t in ticks if stamp(t['at_utc'])>=stamp(quote['at_utc'])]
         opened=None;filled=0.0
@@ -60,8 +65,10 @@ def replay(events,ticks,policy):
                 # Gap through the pending level fills at the observed executable
                 # ask plus the EXPLICIT input model; never assume a guaranteed fill.
                 opened=at;filled=max(level,ask)+policy['entrySlippageUSD']
+                take=math.ceil((filled+target_distance)/policy['tickSize']-1e-10)*policy['tickSize']
                 row.update(state='TRIGGERED',preNews=at<release,entryFilled=filled,entrySlippage=filled-level)
-            if bid<=stop or bid>=take:
+                row['target']=take;row['stop']=stop
+            if (stop is not None and bid<=stop) or bid>=take:
                 exit_price=bid-policy['exitSlippageUSD']
                 net=(exit_price-filled)*policy['profitPerPriceUnitPerLot']*policy['lots']-policy['commissionRoundTripPerLot']*policy['lots']
                 row.update(state='COMPLETED',net=net,exit=exit_price,exitSlippage=policy['exitSlippageUSD']);break

@@ -14,9 +14,11 @@ input bool NewsEnablePPI=true;
 input ulong NewsMagicNumber=97260101;
 input double NewsFixedLots=0.0; // 0 inherits the account's currently configured original lot.
 input double NewsRiskPercent=0.0; // Optional alternative sizing; never combine with fixed lots.
-input double NewsStopLossUSD=0.0; // Unspecified risk values MUST remain unset.
-input double NewsTakeProfitUSD=0.0;
-input int NewsPendingExpirySeconds=0; // Seconds AFTER the publication.
+input double NewsStopLossUSD=0.0; // Owner instruction: no SL on news orders; traditional SL is unchanged.
+input double NewsTakeProfitNFPUSD=30.0; // Instrument PRICE movement from executed entry, not account profit.
+input double NewsTakeProfitCPIUSD=15.0;
+input double NewsTakeProfitPPIUSD=15.0;
+input int NewsPendingExpirySeconds=120; // Seconds AFTER the publication; pending orders only.
 input double NewsMaxSpreadUSD=0.0;
 input double NewsMaxDailyLoss=0.0; // Account-currency units, all strategy magic deals included.
 input int NewsMaxConcurrentPositions=1;
@@ -33,6 +35,7 @@ string newsState="BLOCKED",newsReason="INITIALIZING",newsEventKey="";
 double newsAsk=0,newsBid=0,newsEntry=0;
 long newsQuoteTime=0,newsOffset=0;
 ulong newsTicket=0;
+ulong newsPositionId=0;
 uint newsRetcode=0;
 
 string NewsJson(string value)
@@ -164,12 +167,64 @@ void NewsProtect(ulong originalMagic,long now)
 
 bool NewsRiskConfigured()
 {
-   return StringLen(NewsRiskApproval)>0 && NewsStopLossUSD>0 && NewsTakeProfitUSD>0 &&
+   return StringLen(NewsRiskApproval)>0 &&
+      NewsExitPolicyValid(NewsStopLossUSD,NewsTakeProfitNFPUSD,NewsTakeProfitCPIUSD,NewsTakeProfitPPIUSD,NewsRiskPercent) &&
       NewsPendingExpirySeconds>0 && NewsPendingExpirySeconds<=86400 && NewsMaxSpreadUSD>0 &&
       NewsMaxDailyLoss>0 && NewsMaxConcurrentPositions>0 && NewsFixedLots>=0 &&
       NewsRiskPercent>=0 && NewsRiskPercent<=100 && !(NewsFixedLots>0 && NewsRiskPercent>0) &&
       NewsMaxQuoteAgeSeconds>0 && NewsMaxClockSkewSeconds>0 &&
       NewsExecutionToleranceSeconds>=0 && NewsExecutionToleranceSeconds<60 && NewsMagicNumber>0;
+}
+
+double NewsTargetDistance(string family)
+{
+   if(family=="US_NFP") return NewsTakeProfitNFPUSD;
+   if(family=="US_CPI") return NewsTakeProfitCPIUSD;
+   if(family=="US_PPI") return NewsTakeProfitPPIUSD;
+   return 0.0;
+}
+
+bool NewsTargetKeyValid(string key)
+{
+   if(StringLen(key)!=16) return false;
+   for(int i=0;i<16;i++)
+   {
+      ushort c=StringGetCharacter(key,i);
+      if(!((c>='0'&&c<='9')||(c>='a'&&c<='f'))) return false;
+   }
+   return true;
+}
+
+string NewsTargetFile(string key)
+{
+   return "galaxy-news-target-"+IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"-"+_Symbol+"-"+key+".csv";
+}
+
+bool NewsSaveTarget(NewsCalendarRow &row)
+{
+   if(!NewsTargetKeyValid(row.key)) return false;
+   int file=FileOpen(NewsTargetFile(row.key),FILE_COMMON|FILE_WRITE|FILE_CSV|FILE_ANSI,',',CP_UTF8);
+   if(file==INVALID_HANDLE) return false;
+   uint written=FileWrite(file,"1",row.family,DoubleToString(NewsTargetDistance(row.family),8),row.release);
+   FileFlush(file);FileClose(file);return written>0;
+}
+
+bool NewsLoadTarget(string key,double &distance,long &release)
+{
+   if(!NewsTargetKeyValid(key)) return false;
+   int file=FileOpen(NewsTargetFile(key),FILE_COMMON|FILE_READ|FILE_CSV|FILE_ANSI|FILE_SHARE_READ,',',CP_UTF8);
+   if(file!=INVALID_HANDLE)
+   {
+      string version=FileReadString(file),family=FileReadString(file);
+      distance=StringToDouble(FileReadString(file));release=StringToInteger(FileReadString(file));
+      FileClose(file);
+      return version=="1" && (family=="US_NFP"||family=="US_CPI"||family=="US_PPI") &&
+         MathIsValidNumber(distance) && distance>0 && release>0;
+   }
+   // Compatibility with a verified in-memory row when no new order was submitted.
+   for(int i=0;i<ArraySize(newsRows);i++) if(newsRows[i].key==key)
+   { distance=NewsTargetDistance(newsRows[i].family);release=newsRows[i].release;return distance>0; }
+   return false;
 }
 
 string NewsLedgerName(long release)
@@ -202,7 +257,7 @@ bool NewsBrokerAttemptExists(NewsCalendarRow &row)
    return false;
 }
 
-bool NewsLossBudget(double newRisk)
+bool NewsLossBudget(double newRisk,bool riskAtStopKnown)
 {
    long now=(long)TimeGMT(),start=(now/86400)*86400;
    if(!HistorySelect((datetime)(start+newsOffset),TimeTradeServer())) return false;
@@ -214,6 +269,12 @@ bool NewsLossBudget(double newRisk)
       net+=HistoryDealGetDouble(deal,DEAL_PROFIT)+HistoryDealGetDouble(deal,DEAL_COMMISSION)+
          HistoryDealGetDouble(deal,DEAL_SWAP)+HistoryDealGetDouble(deal,DEAL_FEE);
    }
+   for(int i=0;i<PositionsTotal();i++)
+      if(PositionGetTicket(i)>0 && (ulong)PositionGetInteger(POSITION_MAGIC)==NewsMagicNumber)
+         net+=PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP);
+   // With no SL this is a gate on already incurred/floating losses, NOT a bound
+   // on the prospective loss of the position. Never label its risk as zero.
+   if(!riskAtStopKnown) return MathMax(0.0,-net)<NewsMaxDailyLoss;
    return MathMax(0.0,-net)+newRisk<=NewsMaxDailyLoss;
 }
 
@@ -222,7 +283,9 @@ bool NewsPermissions()
    return (bool)TerminalInfoInteger(TERMINAL_CONNECTED) && (bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
       (bool)MQLInfoInteger(MQL_TRADE_ALLOWED) && (bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
       (bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT) && SymbolInfoInteger(_Symbol,SYMBOL_TRADE_MODE)==SYMBOL_TRADE_MODE_FULL &&
-      (SymbolInfoInteger(_Symbol,SYMBOL_ORDER_MODE)&SYMBOL_ORDER_STOP)!=0;
+      (SymbolInfoInteger(_Symbol,SYMBOL_ORDER_MODE)&SYMBOL_ORDER_STOP)!=0 &&
+      (SymbolInfoInteger(_Symbol,SYMBOL_ORDER_MODE)&SYMBOL_ORDER_TP)!=0 &&
+      (NewsStopLossUSD<=0 || (SymbolInfoInteger(_Symbol,SYMBOL_ORDER_MODE)&SYMBOL_ORDER_SL)!=0);
 }
 
 void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong originalMagic)
@@ -261,9 +324,10 @@ void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong o
    double minimumDistance=MathMax((double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL),
                                  (double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL))*_Point;
    if(newsEntry-tick.ask<minimumDistance) { NewsAudit("BLOCKED","BROKER_DISTANCE_INCOMPATIBLE");return; }
-   double sl=NormalizeDouble(MathFloor((newsEntry-NewsStopLossUSD)/size+1e-10)*size,_Digits);
-   double tp=NormalizeDouble(MathCeil((newsEntry+NewsTakeProfitUSD)/size-1e-10)*size,_Digits);
-   if(sl<=0 || newsEntry-sl<minimumDistance || tp-newsEntry<minimumDistance)
+   bool hasStop=NewsStopLossUSD>0.0;
+   double sl=hasStop?NormalizeDouble(MathFloor((newsEntry-NewsStopLossUSD)/size+1e-10)*size,_Digits):0.0;
+   double tp=NormalizeDouble(NewsTargetPrice(newsEntry,NewsTargetDistance(row.family),size),_Digits);
+   if((hasStop && (sl<=0 || newsEntry-sl<minimumDistance)) || tp<=0 || tp-newsEntry<minimumDistance)
    { NewsAudit("BLOCKED","STOPS_INVALID");return; }
    double lots=NewsFixedLots>0?NewsFixedLots:inheritedLot;
    double minimum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),maximum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
@@ -279,18 +343,24 @@ void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong o
    if(lots<minimum-1e-9 || lots>maximum+1e-9 || MathAbs(lots/step-MathRound(lots/step))>1e-6)
    { NewsAudit("BLOCKED","VOLUME_INVALID");return; }
    double loss=0,margin=0;
-   if(!OrderCalcProfit(ORDER_TYPE_BUY,_Symbol,lots,newsEntry,sl,loss) || loss>=0 ||
-      !OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,lots,newsEntry,margin) || margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE) || !NewsLossBudget(-loss))
+   if((hasStop && (!OrderCalcProfit(ORDER_TYPE_BUY,_Symbol,lots,newsEntry,sl,loss) || loss>=0)) ||
+      !OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,lots,newsEntry,margin) || !MathIsValidNumber(margin) ||
+      margin<0 || margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE) || !NewsLossBudget(-loss,hasStop))
    { NewsAudit("BLOCKED","LOSS_OR_MARGIN_LIMIT");return; }
    // Existing account-specific risk policy remains an additional gate.
-   if(!NewsOriginalRisk(lots,newsEntry,sl)) { NewsAudit("BLOCKED","EXISTING_ACCOUNT_RISK_LIMIT");return; }
+   if(hasStop ? !NewsOriginalRisk(lots,newsEntry,sl) : !NewsOriginalMargin(margin))
+   { NewsAudit("BLOCKED","EXISTING_ACCOUNT_RISK_LIMIT");return; }
    MqlTradeRequest request={};MqlTradeCheckResult check={};MqlTradeResult result={};
    request.action=TRADE_ACTION_PENDING;request.symbol=_Symbol;request.magic=NewsMagicNumber;
-   request.type=ORDER_TYPE_BUY_STOP;request.volume=lots;request.price=newsEntry;request.sl=sl;request.tp=tp;
+   request.type=ORDER_TYPE_BUY_STOP;request.volume=lots;request.price=newsEntry;request.sl=sl;
+   // A TP attached to the pending level could exit at the wrong distance on a gap.
+   // Attach it from the actual fill in OnTradeTransaction, then verify/retry on ticks/timer.
+   request.tp=tp; // Preflight target capability/geometry before leaving it unset until the fill.
    request.type_filling=ORDER_FILLING_RETURN;request.type_time=ORDER_TIME_SPECIFIED;
    request.expiration=(datetime)(row.release+NewsPendingExpirySeconds+newsOffset);
    request.comment="GN:"+row.key;
    if(!OrderCheck(request,check)) { newsRetcode=check.retcode;NewsAudit("BLOCKED","ORDER_CHECK_REJECTED");return; }
+   request.tp=0.0;
    // Recheck clock/quote and flatness immediately before the only send attempt.
    MqlTick finalTick;
    if(!NewsSubmissionWindow((long)TimeGMT(),row.release,NewsExecutionToleranceSeconds) || NewsHasExposure() ||
@@ -300,6 +370,7 @@ void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong o
    int authority=FileOpen(ledger,FILE_COMMON|FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI);
    if(authority==INVALID_HANDLE) { NewsAudit("BLOCKED","AUTHORITY_BUSY");return; }
    if(FileSize(authority)>0) { FileClose(authority);NewsAudit("BLOCKED","ALREADY_ATTEMPTED_RECONCILE_ONLY");return; }
+   if(!NewsSaveTarget(row)) { FileClose(authority);NewsAudit("ERROR","TARGET_METADATA_UNAVAILABLE");return; }
    // This record is flushed BEFORE submission and is never cleared automatically.
    FileWriteString(authority,"SUBMITTING "+row.key+" "+IntegerToString((long)TimeGMT()));FileFlush(authority);
    NewsAudit("SUBMITTING","ONE_DURABLE_ATTEMPT");
@@ -309,6 +380,44 @@ void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong o
    if(sent && (result.retcode==TRADE_RETCODE_PLACED || result.retcode==TRADE_RETCODE_DONE) && result.order>0 && OrderSelect(result.order))
    { newsEntry=OrderGetDouble(ORDER_PRICE_OPEN);NewsAudit("PENDING","BROKER_CONFIRMED"); }
    else NewsAudit("ERROR","SUBMISSION_UNCONFIRMED_NO_RESEND");
+}
+
+bool NewsMaintainTarget(ulong ticket,double distance)
+{
+   if(!PositionSelectByTicket(ticket) || PositionGetString(POSITION_SYMBOL)!=_Symbol ||
+      (ulong)PositionGetInteger(POSITION_MAGIC)!=NewsMagicNumber ||
+      (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE)!=POSITION_TYPE_BUY) return false;
+   double entry=PositionGetDouble(POSITION_PRICE_OPEN),currentStop=PositionGetDouble(POSITION_SL);
+   double size=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
+   double target=NormalizeDouble(NewsTargetPrice(entry,distance,size),_Digits);
+   if(target<=0) { NewsAudit("ERROR","TARGET_CONFIGURATION_INVALID");return false; }
+   ulong id=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+   if(!HistorySelectByPosition(id)) { NewsAudit("ERROR","TARGET_OWNERSHIP_UNVERIFIED");return false; }
+   for(int j=0;j<HistoryDealsTotal();j++)
+   {
+      ulong deal=HistoryDealGetTicket(j);long kind=HistoryDealGetInteger(deal,DEAL_ENTRY);
+      if((kind==DEAL_ENTRY_IN || kind==DEAL_ENTRY_INOUT) &&
+         (ulong)HistoryDealGetInteger(deal,DEAL_MAGIC)!=NewsMagicNumber)
+      { NewsAudit("ERROR","TARGET_MIXED_POSITION");return false; }
+   }
+   if(!PositionSelectByTicket(ticket)) return false;
+   if(MathAbs(PositionGetDouble(POSITION_TP)-target)<size*0.25) return true;
+   MqlTick quote;
+   if(!SymbolInfoTick(_Symbol,quote) || quote.bid<=0 ||
+      (long)TimeGMT()-((long)quote.time-newsOffset)>NewsMaxQuoteAgeSeconds)
+   { NewsAudit("ERROR","TARGET_QUOTE_UNAVAILABLE");return false; }
+   if(quote.bid>=target)
+   {
+      bool sent=newsTrade.PositionClose(ticket);newsRetcode=newsTrade.ResultRetcode();
+      bool confirmed=sent && !PositionSelectByTicket(ticket);
+      NewsAudit(confirmed?"COMPLETED":"ERROR",confirmed?"TARGET_CLOSE_CONFIRMED":"TARGET_CLOSE_PENDING");
+      return false; // A completed close must not be overwritten with TRIGGERED.
+   }
+   bool sent=newsTrade.PositionModify(ticket,currentStop,target);newsRetcode=newsTrade.ResultRetcode();
+   bool confirmed=sent && (newsRetcode==TRADE_RETCODE_DONE || newsRetcode==TRADE_RETCODE_NO_CHANGES) &&
+      PositionSelectByTicket(ticket) && MathAbs(PositionGetDouble(POSITION_TP)-target)<size*0.25;
+   if(!confirmed) NewsAudit("ERROR","TARGET_UPDATE_PENDING");
+   return confirmed;
 }
 
 void NewsReconcile()
@@ -337,14 +446,18 @@ void NewsReconcile()
    {
       if(PositionGetTicket(i)==0 || PositionGetString(POSITION_SYMBOL)!=_Symbol || (ulong)PositionGetInteger(POSITION_MAGIC)!=NewsMagicNumber) continue;
       newsTicket=(ulong)PositionGetInteger(POSITION_TICKET);
+      newsPositionId=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
       string key=StringSubstr(PositionGetString(POSITION_COMMENT),3);
-      for(int n=0;n<ArraySize(newsRows);n++) if(newsRows[n].key==key)
+      double distance=0;long release=0;
+      if(NewsLoadTarget(key,distance,release))
       {
-         newsRelease=newsRows[n].release;newsEventKey=key;newsEntry=PositionGetDouble(POSITION_PRICE_OPEN);
+         newsRelease=release;newsEventKey=key;newsEntry=PositionGetDouble(POSITION_PRICE_OPEN);
          long opened=(long)PositionGetInteger(POSITION_TIME)-newsOffset;
-         NewsAudit(opened<newsRelease?"PRE_NEWS_TRIGGER":"TRIGGERED","BROKER_POSITION_CONFIRMED");
+         if(NewsMaintainTarget(newsTicket,distance))
+            NewsAudit(opened<newsRelease?"PRE_NEWS_TRIGGER":"TRIGGERED","BROKER_POSITION_AND_TARGET_CONFIRMED");
       }
-      // Its original attached SL/TP remain intact; no improvised pre-news position rule.
+      else NewsAudit("ERROR","TARGET_EVENT_UNVERIFIED");
+      // Position expiry is unrelated to pending expiry. Preserve any existing SL.
    }
    if(newsTicket>0 && !OrderSelect(newsTicket) && !PositionSelectByTicket(newsTicket) &&
       HistoryOrderSelect(newsTicket) && (ulong)HistoryOrderGetInteger(newsTicket,ORDER_MAGIC)==NewsMagicNumber)
@@ -354,6 +467,41 @@ void NewsReconcile()
       else if(state==ORDER_STATE_CANCELED) NewsAudit("CANCELLED","BROKER_CANCEL_CONFIRMED");
       else if(state==ORDER_STATE_REJECTED) NewsAudit("ERROR","BROKER_REJECT_CONFIRMED");
    }
+   if(newsPositionId>0)
+   {
+      bool stillOpen=false;
+      for(int i=0;i<PositionsTotal();i++)
+         if(PositionGetTicket(i)>0 && (ulong)PositionGetInteger(POSITION_IDENTIFIER)==newsPositionId) stillOpen=true;
+      if(!stillOpen && HistorySelectByPosition(newsPositionId))
+      {
+         double entered=0,exited=0;bool exclusive=true;
+         for(int j=0;j<HistoryDealsTotal();j++)
+         {
+            ulong deal=HistoryDealGetTicket(j);long kind=HistoryDealGetInteger(deal,DEAL_ENTRY);
+            if(kind==DEAL_ENTRY_IN || kind==DEAL_ENTRY_INOUT)
+            {
+               if((ulong)HistoryDealGetInteger(deal,DEAL_MAGIC)!=NewsMagicNumber ||
+                  HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol || kind==DEAL_ENTRY_INOUT) exclusive=false;
+               entered+=HistoryDealGetDouble(deal,DEAL_VOLUME);
+               string key=StringSubstr(HistoryDealGetString(deal,DEAL_COMMENT),3);
+               double distance=0;long release=0;
+               if(NewsLoadTarget(key,distance,release)) { newsEventKey=key;newsRelease=release; }
+            }
+            else if(kind==DEAL_ENTRY_OUT || kind==DEAL_ENTRY_OUT_BY) exited+=HistoryDealGetDouble(deal,DEAL_VOLUME);
+         }
+         if(exclusive && entered>0 && MathAbs(entered-exited)<1e-8)
+         { NewsAudit("COMPLETED","BROKER_NEWS_EXIT_CONFIRMED");newsPositionId=0; }
+      }
+   }
+}
+
+void NewsOnTradeTransaction(const MqlTradeTransaction &transaction)
+{
+   if(transaction.type==TRADE_TRANSACTION_DEAL_ADD && HistoryDealSelect(transaction.deal) &&
+      (ulong)HistoryDealGetInteger(transaction.deal,DEAL_MAGIC)==NewsMagicNumber &&
+      HistoryDealGetString(transaction.deal,DEAL_SYMBOL)==_Symbol)
+      newsPositionId=(ulong)HistoryDealGetInteger(transaction.deal,DEAL_POSITION_ID);
+   NewsReconcile();NewsStatus();
 }
 
 void NewsStatus()
@@ -365,7 +513,10 @@ void NewsStatus()
       ",\"entry\":"+(newsEntry>0?DoubleToString(newsEntry,_Digits):"null")+",\"ticket\":\""+IntegerToString((long)newsTicket)+
       "\",\"eventKey\":\""+newsEventKey+"\",\"releaseUtc\":"+IntegerToString(newsRelease)+
       ",\"traditionalBlocked\":"+(newsBlocked?"true":"false")+",\"simulation\":"+(NewsSimulation?"true":"false")+
-      ",\"retcode\":"+IntegerToString((long)newsRetcode)+"}";
+      ",\"retcode\":"+IntegerToString((long)newsRetcode)+",\"policy\":{\"takeProfitNFPUSD\":"+DoubleToString(NewsTakeProfitNFPUSD,8)+
+      ",\"takeProfitCPIUSD\":"+DoubleToString(NewsTakeProfitCPIUSD,8)+",\"takeProfitPPIUSD\":"+DoubleToString(NewsTakeProfitPPIUSD,8)+
+      ",\"stopLossUSD\":"+DoubleToString(NewsStopLossUSD,8)+",\"pendingExpirySeconds\":"+IntegerToString(NewsPendingExpirySeconds)+
+      ",\"riskConfigured\":"+(NewsRiskConfigured()?"true":"false")+"}}";
    int file=FileOpen("macro-news-status.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);
    if(file==INVALID_HANDLE) return;
    FileWriteString(file,json);FileFlush(file);FileClose(file);

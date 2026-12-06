@@ -216,7 +216,7 @@ def read_reports(now):
                     continue
                 connection_id = state.get('id')
             # Never expose broker login, credentials, directories or controller leases.
-            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode')}
+            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode', 'policy')}
             report['target'] = target
             report['connectionId'] = connection_id
             audit_path = folder / 'macro-news-audit.csv'

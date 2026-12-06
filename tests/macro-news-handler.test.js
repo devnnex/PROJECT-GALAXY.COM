@@ -46,3 +46,11 @@ it('relays only fixed official resources for authenticated workers',async()=>{
  expect(response.status).toBe(200);expect((await response.json()).sourceUrl).toBe('https://www.bls.gov/schedule/news_release/bls.ics');
  expect(fetcher.mock.calls[0][1].redirect).toBe('error');
 });
+
+it('publishes actual account policy without treating an unset SL as unknown risk approval',()=>{
+ const report={target:'slot-1',connectionId:member.id,asOf:now/1000,mode:0,state:'SCHEDULED',reason:'TRADITIONAL_STRATEGY_AVAILABLE',brokerOffset:7200,traditionalBlocked:false,simulation:true,ticket:'0',ask:null,bid:null,entry:null,
+  policy:{takeProfitNFPUSD:30,takeProfitCPIUSD:15,takeProfitPPIUSD:15,stopLossUSD:0,pendingExpirySeconds:120,riskConfigured:false,password:'never-publish'}};
+ const result=validateMacroSync({...body(),reports:[report]},now);
+ expect(result.reports[0].policy).toEqual({takeProfitNFPUSD:30,takeProfitCPIUSD:15,takeProfitPPIUSD:15,stopLossUSD:0,pendingExpirySeconds:120,riskConfigured:false});
+ expect(()=>validateMacroSync({...body(),reports:[{...report,policy:{...report.policy,stopLossUSD:-1}}]},now)).toThrow();
+});
