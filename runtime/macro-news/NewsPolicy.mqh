@@ -31,4 +31,30 @@ bool NewsExitPolicyValid(double stopDistance,double nfpTarget,double cpiTarget,d
       stopDistance>=0 && nfpTarget>0 && cpiTarget>0 && ppiTarget>0 &&
       riskPercent>=0 && riskPercent<=100 && (stopDistance>0 || riskPercent==0);
 }
+bool NewsOptionalLimitValid(double limit)
+{
+   return MathIsValidNumber(limit) && limit>=0.0;
+}
+bool NewsSpreadAllowed(double bid,double ask,double customMaximum)
+{
+   return MathIsValidNumber(bid) && MathIsValidNumber(ask) && bid>0 && ask>=bid &&
+      NewsOptionalLimitValid(customMaximum) && (customMaximum==0.0 || ask-bid<=customMaximum);
+}
+bool NewsBrokerMarginAllowed(double freeMargin,double requiredMargin)
+{
+   return MathIsValidNumber(freeMargin) && MathIsValidNumber(requiredMargin) &&
+      freeMargin>0 && requiredMargin>=0 && requiredMargin<=freeMargin;
+}
+double NewsCapitalLossLimit(double initialEquity,double lossPercent,int currencyDigits)
+{
+   if(!MathIsValidNumber(initialEquity) || !MathIsValidNumber(lossPercent) || initialEquity<=0 ||
+      lossPercent<=0 || lossPercent>=100 || currencyDigits<0 || currencyDigits>8) return 0;
+   double limit=NormalizeDouble(initialEquity*lossPercent/100.0,currencyDigits);
+   return limit>0 && limit<initialEquity?limit:0;
+}
+bool NewsCapitalCloseRequired(double operationNet,double lossLimit,bool alreadyTriggered)
+{
+   if(alreadyTriggered) return true;
+   return MathIsValidNumber(operationNet) && MathIsValidNumber(lossLimit) && lossLimit>0 && operationNet<=-lossLimit;
+}
 #endif

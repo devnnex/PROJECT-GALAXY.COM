@@ -53,5 +53,20 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(row['state'],'TRIGGERED')
         self.assertIsNone(row['stop'])
         self.assertIsNone(row['net'])
+    def test_capital_protection_reference_and_gap_can_exceed_it(self):
+        policy={**self.policy,'stopLossUSD':0,'takeProfitUSD':30,'initialEquity':49,
+                'capitalLossPercent':44/49*100,'entrySlippageUSD':0}
+        ticks=[self.ticks[0],dict(at_utc='2027-01-08T13:30:00Z',bid=4259,ask=4260),
+               dict(at_utc='2027-01-08T13:30:01Z',bid=4216,ask=4217)]
+        row=replay([self.event],ticks,policy)['results'][0]
+        self.assertEqual(row['capitalReference'],49)
+        self.assertEqual(row['lossLimit'],44)
+        self.assertEqual(row['reason'],'CAPITAL_PROTECTION')
+        self.assertLess(row['net'],-44)
+    def test_changing_lots_does_not_multiply_the_capital_reference(self):
+        for lots in (.01,.02,.1):
+            policy={**self.policy,'lots':lots,'initialEquity':98,'capitalLossPercent':44/49*100}
+            row=replay([self.event],self.ticks,policy)['results'][0]
+            self.assertEqual(row['lossLimit'],88)
 
 if __name__=='__main__':unittest.main()

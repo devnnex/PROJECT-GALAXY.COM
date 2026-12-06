@@ -11,6 +11,7 @@ beforeAll(async()=>{
  create table galaxy_labs_connections(id uuid,user_id uuid,slot int,status text);
  insert into galaxy_labs_connections values('${connection}','${owner}',1,'active');`);
  const migration=readFileSync(new URL('../supabase/migrations/20261206020000_macro_news.sql',import.meta.url),'utf8');await db.exec(migration);await db.exec(migration);
+ const policy=readFileSync(new URL('../supabase/migrations/20261206030000_macro_news_execution_policy.sql',import.meta.url),'utf8');await db.exec(policy);await db.exec(policy);
  await db.query(`select set_config('request.jwt.claim.sub',$1,false)`,[owner]);
 },30000);
 afterAll(()=>db?.close());
@@ -19,6 +20,8 @@ it('ingests events and scopes report evidence to the current connection owner',a
  const reports=[{target:'slot-1',connectionId:connection,asOf:Math.floor(Date.now()/1000),state:'BLOCKED'}, {target:'owner-real',connectionId:null,asOf:Math.floor(Date.now()/1000),state:'BLOCKED'}];
  await db.query('select ingest_macro_news($1::jsonb,$2::jsonb,$3::timestamptz)',[JSON.stringify([event]),JSON.stringify(reports),now]);
  const get=async()=> (await db.query('select get_macro_news() as data')).rows[0].data;
+ expect((await get()).strategy).toMatchObject({maxDailyLoss:0,maxSpreadUSD:0,brokerMarginOnly:true});
+ expect((await get()).strategy).not.toHaveProperty('riskComplete');
  expect((await get()).reports).toHaveLength(1);
  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[other]);expect((await get()).reports).toHaveLength(0);expect((await get()).events).toHaveLength(1);
  await db.exec("select set_config('test.admin','yes',false)");expect((await get()).reports).toHaveLength(2);

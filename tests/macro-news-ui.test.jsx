@@ -16,6 +16,7 @@ it('shows Colombia clocks across EST/EDT and never presents stale quote as live'
  const html=renderToStaticMarkup(<MacroNewsDashboard/>);
  expect(html).toContain('Sin verificar');expect(html).not.toContain('4250');expect(html).toContain('1 hora después');
  expect(html).toContain('NFP +30 USD');expect(html).toContain('Sin SL');expect(html).toContain('120 segundos');
+ expect(html).toContain('89.8%');expect(html).toContain('Sin límite diario');expect(html).toContain('no se aumenta automáticamente');
  expect(macroTargetDistance('US_NFP')).toBe(30);expect(macroTargetDistance('US_CPI')).toBe(15);expect(macroTargetDistance('US_PPI')).toBe(15);
  expect(macroTargetDistance('US_FOMC')).toBeNull();
 });

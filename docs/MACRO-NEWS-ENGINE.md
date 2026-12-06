@@ -41,8 +41,10 @@ authority until reconciled. No FOMC inference, no internet calls at submission t
 Approved exit update: NFP TP is USD30 of instrument price movement from the actual
 fill; CPI/PPI TP is USD15. News SL is explicitly zero; this does not alter traditional
 stops. Pending expiry is 120 seconds after publication and never expires an open position.
-New news trades retain simulation; live trading requires the remaining approved policy,
-broker checks, loss/spread/clock/quote limits and explicit permission. This does not disable
+The owner subsequently authorized execution in demo and real, disabled custom spread
+and daily-loss caps, and approved a per-operation closure at 44/49 of initial equity.
+Native broker funds checks, fresh quotes/calendar, account leases, execution timing,
+identity, geometry and enabled-state gates remain mandatory. This does not disable
 the existing traditional real-account strategy outside the requested news windows.
 Owner confirmation: resume traditional trading 60 minutes after the publication in
 both demo and real. NewsFixedLots=0 inherits the account's configured original lot;
@@ -63,13 +65,16 @@ URLs and redirects are rejected. No commercial consensus source is configured.
 `NewsEngine.mqh` and `NewsPolicy.mqh` are used by the additive owner adapter
 `MacroNewsEA.mq5` and the existing Labs wrapper. All new news inputs remain separate
 from the private original's inputs. Current defaults are NFP TP30, CPI/PPI TP15,
-SL0 and pending expiry120. Maximum spread and daily monetary loss remain unconfigured;
-simulation is on, news trading is off, demo-only is on. With a positive SL, risk uses
-broker calculations and the existing original/Labs risk acceptance gate. With no SL,
+SL0 and pending expiry120. Maximum spread and daily monetary loss are explicitly zero
+(disabled custom gates). News execution is enabled; simulation and demo-only are off.
+NewsBrokerMarginOnly=true delegates funds admission to OrderCalcMargin and OrderCheck,
+without the traditional strategy's margin-percentage reserve or USD40 floor. It does
+not increase or resize the configured lot. Optional original risk gates remain available
+if broker-only mode is disabled. With no SL,
 percentage risk sizing is rejected and prospective stop risk is unknown, never zero.
-Inherited volume, volume-step rules, account margin-percentage and applicable Labs real
-USD capital floor still apply. The daily limit gates further entries based on recorded
-and floating losses; it cannot cap an unstopped position's eventual loss.
+Inherited volume and native volume min/max/step rules still apply. The traditional EA's
+capital, margin-percentage, SL and risk rules remain unchanged. A configured positive
+daily limit is supported, but current owner policy explicitly disables that gate.
 The original traditional strategy continues outside the protected windows.
 
 Pending orders are preflighted with a prospective TP, then submitted without a TP so
@@ -81,6 +86,36 @@ reached, request and verify a position close. Broker disconnection, freeze/stops
 liquidity and partial fills can delay or reject management; an exact exit is not promised.
 Only news magic positions with exclusively owned entry history are modified. The original
 SL is preserved if a user adds one manually. Pending expiry affects only pending orders.
+
+### Capital protection versus broker margin
+
+US$49 / loss US$44 is a user-approved per-operation closure fraction, not a calculation
+of margin, leverage or the broker's Stop Out. Before submission persist initial account
+equity, currency and the rounded cash threshold `initialEquity * 44/49` in version2
+of the private target sidecar. The initial equity is captured before the order is sent.
+
+| Initial equity | Configured lot, if broker admits it | Closure request threshold |
+|---:|---:|---:|
+| US$49 | 0.01 | -US$44 |
+| US$49 | 0.02 | -US$44 |
+| US$98 | 0.02 | -US$88 |
+
+Position PNL, swaps, known commissions/fees and realized partial exits are summed from
+broker records. At the threshold flush a durable closure latch, request full close and
+verify actual disappearance of the position. Partial/rejected/uncertain closes retry,
+including after price recovery and EA restart. The equity reference never shrinks with
+drawdown or changes after deposits. No stop is placed at that threshold on the broker
+server. A gap/disconnection can overshoot it, and independent broker Stop Out can occur
+first. The threshold is neither guaranteed maximum loss nor a broker liquidation level.
+
+Spread is Ask minus Bid in instrument-price units, independent of capital. No universal
+broker maximum spread is inferred. Zero disables only the custom cap: quotes must still
+be valid/recent, Ask+10 distance legal, and OrderCheck successful. Broker-admitted funds
+are checked for the selected lot; the module never chooses the largest possible lot.
+Scoped telemetry reports equity, used/free margin, native Stop Out and any persisted
+operation reference/threshold without account IDs. Old sidecars without initial-equity
+evidence cannot invent a historical protection reference. Pending expiry never closes
+an already active position, but TP and the new capital-protection policy can do so.
 
 Order authority is an exclusive, flushed `FILE_COMMON` journal per account/symbol/release
 window. A consumed or uncertain attempt is never retried automatically. Pending orders,

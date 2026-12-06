@@ -31,6 +31,11 @@ def replay(events,ticks,policy):
         raise ValueError('INVALID_POLICY')
     if any('known_at_utc' not in e or 'source_url' not in e or not e.get('historical_snapshot') for e in events):
         raise ValueError('POINT_IN_TIME_HISTORICAL_CALENDAR_REQUIRED')
+    capital_percent=policy.get('capitalLossPercent')
+    running_equity=policy.get('initialEquity')
+    if capital_percent is not None and (not isinstance(capital_percent,(int,float)) or not math.isfinite(capital_percent) or
+        not 0<capital_percent<100 or not isinstance(running_equity,(int,float)) or not math.isfinite(running_equity) or running_equity<=0):
+        raise ValueError('EXPLICIT_CAPITAL_PROTECTION_REFERENCE_REQUIRED')
     ticks=sorted(ticks,key=lambda t:stamp(t['at_utc']))
     if any(not math.isfinite(float(t[k])) or float(t[k])<=0 for t in ticks for k in ('bid','ask')):
         raise ValueError('INVALID_TICKS')
@@ -47,6 +52,14 @@ def replay(events,ticks,policy):
         row={'event':event['event_id'],'family':event['event_type'],'state':'SKIPPED','net':None,'preNews':False}
         outcomes.append(row)
         if execution<busy_until:row.update(state='BLOCKED',reason='EXISTING_POSITION');continue
+        loss_limit=None
+        if capital_percent is not None:
+            if running_equity<=0:row.update(state='BLOCKED',reason='NO_CAPITAL');continue
+            digits=policy.get('currencyDigits',2)
+            if not isinstance(digits,int) or not 0<=digits<=8:raise ValueError('INVALID_CURRENCY_PRECISION')
+            loss_limit=round(running_equity*capital_percent/100.0,digits)
+            if not 0<loss_limit<running_equity:row.update(state='BLOCKED',reason='UNREPRESENTABLE_PROTECTION');continue
+            row.update(capitalReference=running_equity,lossLimit=loss_limit)
         quote=next((t for t in ticks if execution+policy['latencySeconds']<=stamp(t['at_utc'])<=execution+policy['executionToleranceSeconds']),None)
         if quote is None:row['reason']='MISSED_WINDOW';continue
         ask=float(quote['ask']);bid=float(quote['bid'])
@@ -68,10 +81,14 @@ def replay(events,ticks,policy):
                 take=math.ceil((filled+target_distance)/policy['tickSize']-1e-10)*policy['tickSize']
                 row.update(state='TRIGGERED',preNews=at<release,entryFilled=filled,entrySlippage=filled-level)
                 row['target']=take;row['stop']=stop
-            if (stop is not None and bid<=stop) or bid>=take:
+            floating=(bid-filled)*policy['profitPerPriceUnitPerLot']*policy['lots']-policy['commissionRoundTripPerLot']*policy['lots']
+            capital_close=loss_limit is not None and floating<=-loss_limit
+            if capital_close or (stop is not None and bid<=stop) or bid>=take:
                 exit_price=bid-policy['exitSlippageUSD']
                 net=(exit_price-filled)*policy['profitPerPriceUnitPerLot']*policy['lots']-policy['commissionRoundTripPerLot']*policy['lots']
-                row.update(state='COMPLETED',net=net,exit=exit_price,exitSlippage=policy['exitSlippageUSD']);break
+                row.update(state='COMPLETED',net=net,exit=exit_price,exitSlippage=policy['exitSlippageUSD'],reason='CAPITAL_PROTECTION' if capital_close else 'PRICE_EXIT')
+                if running_equity is not None:running_equity+=net
+                break
         if opened is not None:
             busy_until=at if row['state']=='COMPLETED' else float('inf')
     closed=[r for r in outcomes if r['net'] is not None]

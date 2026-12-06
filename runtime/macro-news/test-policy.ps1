@@ -7,6 +7,7 @@ using System;
 public static class MacroNewsPolicy {
  static bool MathIsValidNumber(double value) { return !double.IsNaN(value) && !double.IsInfinity(value); }
  static double MathCeil(double value) { return Math.Ceiling(value); }
+ static double NormalizeDouble(double value,int digits) { return Math.Round(value,digits,MidpointRounding.AwayFromZero); }
 '@+$body+'}')
 $release=1800000000L
 foreach($pair in @(@(-1801,$false),@(-1800,$true),@(-121,$true),@(-120,$true),@(0,$true),@(3599,$true),@(3600,$false))) {
@@ -40,4 +41,22 @@ if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,15,15,1)){throw 'Percentage sizin
 if([MacroNewsPolicy]::NewsExitPolicyValid(-1,30,15,15,0)){throw 'Negative SL accepted'}
 if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,0,15,0)){throw 'Missing family TP accepted'}
 if([MacroNewsPolicy]::NewsExitPolicyValid(0,[double]::NaN,15,15,0)){throw 'Nonfinite TP accepted'}
-Write-Output 'MQL policy: 63 actual-function gate, exit, execution-window, no-SL and actual-fill target cases passed.'
+$newCases=0
+foreach($pair in @(@(0,$true),@(100,$true),@(-1,$false),@([double]::NaN,$false),@([double]::PositiveInfinity,$false))) {
+ if([MacroNewsPolicy]::NewsOptionalLimitValid($pair[0]) -ne $pair[1]){throw 'Optional limit configuration'};$newCases++
+}
+foreach($case in @(@(4250,4251,0,$true),@(4250,4300,0,$true),@(4250,4251,1,$true),@(4250,4252,1,$false),@(0,4250,0,$false),@(4251,4250,0,$false),@(4250,4251,-1,$false),@(4250,[double]::NaN,0,$false))) {
+ if([MacroNewsPolicy]::NewsSpreadAllowed($case[0],$case[1],$case[2]) -ne $case[3]){throw 'Broker/custom spread mode'};$newCases++
+}
+foreach($case in @(@(49,10,$true),@(49,49,$true),@(49,49.01,$false),@(0,0,$false),@(49,-1,$false),@(49,[double]::NaN,$false))) {
+ if([MacroNewsPolicy]::NewsBrokerMarginAllowed($case[0],$case[1]) -ne $case[2]){throw 'Native margin gate'};$newCases++
+}
+foreach($case in @(@(49,44),@(98,88),@(100,89.8),@(1000,897.96))) {
+ $limit=[MacroNewsPolicy]::NewsCapitalLossLimit($case[0],(44.0/49.0*100.0),2)
+ if([Math]::Abs($limit-$case[1]) -gt 0.0000001){throw 'Capital reference loss fraction'};$newCases++
+}
+foreach($case in @(@(-43.99,44,$false,$false),@(-44,44,$false,$true),@(-44.01,44,$false,$true),@(1,44,$true,$true),@(-44,0,$false,$false),@([double]::NaN,44,$false,$false))) {
+ if([MacroNewsPolicy]::NewsCapitalCloseRequired($case[0],$case[1],$case[2]) -ne $case[3]){throw 'Capital closure and durable latch'};$newCases++
+}
+if([MacroNewsPolicy]::NewsCapitalLossLimit(0.01,(44.0/49.0*100.0),2) -ne 0){throw 'Unrepresentable loss fraction accepted'};$newCases++
+Write-Output "MQL policy: $(63+$newCases) actual-function time, target, spread, margin and capital-protection cases passed."

@@ -54,3 +54,16 @@ it('publishes actual account policy without treating an unset SL as unknown risk
  expect(result.reports[0].policy).toEqual({takeProfitNFPUSD:30,takeProfitCPIUSD:15,takeProfitPPIUSD:15,stopLossUSD:0,pendingExpirySeconds:120,riskConfigured:false});
  expect(()=>validateMacroSync({...body(),reports:[{...report,policy:{...report.policy,stopLossUSD:-1}}]},now)).toThrow();
 });
+
+it('accepts approved disabled caps and scoped broker/capital evidence without secrets',()=>{
+ const report={target:'slot-1',connectionId:member.id,asOf:now/1000,mode:2,state:'SCHEDULED',reason:'TRADITIONAL_STRATEGY_AVAILABLE',brokerOffset:7200,traditionalBlocked:false,simulation:false,ticket:'0',ask:null,bid:null,entry:null,
+  policy:{takeProfitNFPUSD:30,takeProfitCPIUSD:15,takeProfitPPIUSD:15,stopLossUSD:0,pendingExpirySeconds:120,riskConfigured:true,maxSpreadUSD:0,maxDailyLoss:0,capitalLossPercent:44/49*100,brokerMarginOnly:true,tradingEnabled:true,demoOnly:false},
+  account:{currency:'USD',equity:49,margin:0,freeMargin:49,stopOutMode:0,stopOutLevel:50,marginCallLevel:100,login:'must-not-leak'},
+  capitalProtection:{capitalReference:49,lossLimit:44,currency:'USD',triggered:false,password:'must-not-leak'}};
+ const accepted=validateMacroSync({...body(),reports:[report]},now).reports[0];
+ expect(accepted.policy.maxDailyLoss).toBe(0);expect(accepted.simulation).toBe(false);
+ expect(accepted.capitalProtection.lossLimit).toBe(44);expect(JSON.stringify(accepted)).not.toContain('must-not-leak');
+ for(const patch of [{maxSpreadUSD:-1},{maxDailyLoss:Infinity},{capitalLossPercent:100}])
+  expect(()=>validateMacroSync({...body(),reports:[{...report,policy:{...report.policy,...patch}}]},now)).toThrow();
+ expect(()=>validateMacroSync({...body(),reports:[{...report,capitalProtection:{...report.capitalProtection,lossLimit:49}}]},now)).toThrow();
+});

@@ -412,6 +412,7 @@ void OnTimer()
 void OnTick()
 {
    if(!labsInitialized || !LabsIdentity()) return;
+   NewsManageOnTick();
    NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
    bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed();
    if(enabled && !labsWasEnabled) ultimaBarra=0;

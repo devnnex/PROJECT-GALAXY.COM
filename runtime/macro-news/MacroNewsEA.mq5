@@ -36,6 +36,7 @@ void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeReq
 }
 void OnTick()
 {
+   NewsManageOnTick();
    NewsPulse(magicEA,LoteDeseado,true);
    bool allowed=NewsTraditionalAllowed();
    if(allowed && !newsTraditionalWasAllowed) ultimaBarra=0;
