@@ -2,6 +2,8 @@
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool NewsTraditionalAllowed();
+double GalaxyStopPrice(bool buy,double entry,double close,double advance);
+string GalaxyTradeSnapshot();
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -14,6 +16,7 @@ bool NewsTraditionalAllowed();
 bool NewsOriginalRisk(double lots,double price,double stop);
 bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
+#include "TradeControl.mqh"
 
 input long LabsExpectedLogin=0;
 input int LabsAccountMode=0; // 0=demo, 2=real; server is fixed for each mode.
@@ -43,7 +46,7 @@ bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
    // Recheck the chosen volume after the search, immediately before order submission.
-   return NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
+   return GalaxyTradeEntryAllowed() && NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
 }
 
 bool NewsOriginalRisk(double lots,double price,double stop)
@@ -403,7 +406,7 @@ void OnTimer()
 {
    LabsReadControl();
    LabsInitialize();
-   if(labsInitialized && LabsIdentity()) NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
+   if(labsInitialized && LabsIdentity()) { GalaxyTradePulse();NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled()); }
    if(!LabsEntryEnabled()) labsWasEnabled=false;
    if(labsInitialized && (TimeGMT()-labsAnalyticsLast>=30 || labsAnalyticsVersion!=labsCommandVersion)) LabsAnalytics();
    LabsHeartbeat();
@@ -412,9 +415,10 @@ void OnTimer()
 void OnTick()
 {
    if(!labsInitialized || !LabsIdentity()) return;
+   GalaxyTradePulse();
    NewsManageOnTick();
    NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
-   bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed();
+   bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed() && GalaxyTradeEntryAllowed();
    if(enabled && !labsWasEnabled) ultimaBarra=0;
    labsWasEnabled=enabled;
    if(enabled) { LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado); GalaxyOriginalOnTick(); }

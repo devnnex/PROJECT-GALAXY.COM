@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, ShieldCheck } from 'lucide-react';
 import { loadMacroNews, MACRO_LABELS, MACRO_STATES, macroReason, macroCountdown, macroDate, macroTime, freshMacroReport, macroQuote, macroTargetDistance } from '../services/macro-news';
 import { watchVisibleResource } from '../services/visible-refresh';
+import TradeManagement from './TradeManagement';
 import '../macro-news.css';
 
 const money=value=>value===null||!Number.isFinite(value)?'—':value.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:3});
@@ -50,6 +51,7 @@ export default function MacroNewsDashboard() {
           {fresh&&report?.capitalProtection&&<p>Operación · referencia {money(report.capitalProtection.capitalReference)} {report.capitalProtection.currency} · cierre de protección al alcanzar −{money(report.capitalProtection.lossLimit)} {report.capitalProtection.currency}{report.capitalProtection.triggered?' · cierre solicitado':''}.</p>}
           <p>En reales USD, el lotaje puede reducirse hasta el mínimo válido. La referencia de capital es 1.10 × la pérdida estimada para 10 USD de movimiento —US$11 cuando esa pérdida es US$10—, además del margen y la validación del bróker. En noticias es una referencia de admisión; el SL sigue en cero y la protección de cierre por operación se conserva.</p>
           </details>
+          {snapshot?.canAdmin&&report?.target?.startsWith('owner-')&&<TradeManagement key={report.target} scope={report.target} admin/>}
         </div>
         <div className="mn-upcoming-heading"><h3>En el radar</h3><CalendarDays size={17}/></div><div className="mn-upcoming">{events.filter(e=>Date.parse(e.scheduled_at_utc)>now&&e.verification_status!=='CANCELLED').slice(0,6).map(e=><button key={e.event_id} onClick={()=>selectEvent(e)}><span className="mn-date-number">{macroDate(e.scheduled_at_utc).slice(-2)}<small>{new Intl.DateTimeFormat('es-CO',{timeZone:'America/Bogota',month:'short'}).format(new Date(e.scheduled_at_utc))}</small></span><span><b>{MACRO_LABELS[e.event_type]}</b><small>{macroTime(e.scheduled_at_utc)} · Colombia</small></span><ChevronRight size={16}/></button>)}</div>
         <details className="mn-history"><summary>Historial y auditoría</summary><p>Las solicitudes no equivalen a órdenes ejecutadas. El ticket y el estado confirmado deben proceder del bróker.</p>{(report?.audit||[]).slice().reverse().slice(0,30).map((item,i)=><div key={i}><time>{macroTime(new Date(item.at*1000).toISOString())}</time> <b>{MACRO_STATES[item.state]||item.state}</b> <span>{macroReason(item.reason)}</span></div>)}{!report?.audit?.length&&<p>No hay registros disponibles para esta cuenta.</p>}<button onClick={exportHistory} disabled={!snapshot}>Exportar registros JSON</button></details>

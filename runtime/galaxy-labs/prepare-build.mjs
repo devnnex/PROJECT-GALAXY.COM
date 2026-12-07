@@ -24,6 +24,12 @@ export function prepareOwnerStrategy(source) {
     .replace(/\bLabsAcceptLot\b/g,'OwnerAcceptLot').replace(/\bLabsFinalEntryCheck\b/g,'OwnerFinalEntryCheck');
 }
 
+export function prepareTradeStops(source) {
+  const pattern=/double teorico=compra\s*\?\s*MathMax\(entrada,cierre-DistanciaTrailingUSD\)\s*:\s*MathMin\(entrada,cierre\+DistanciaTrailingUSD\);/g;
+  if([...source.matchAll(pattern)].length!==1) throw new Error('Unsupported private stop policy shape');
+  return source.replace(pattern,'double teorico=GalaxyStopPrice(compra,entrada,cierre,avance);');
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [sourcePath, outputPath] = process.argv.slice(2);
   if (!sourcePath || !outputPath) throw new Error('Supply private original source and private build directory');
@@ -32,10 +38,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const output = await realpath(resolve(outputPath));
   if (output === repo || output.startsWith(repo + sep)) throw new Error('Private build must stay outside the repository');
   const source = await readFile(resolve(sourcePath), 'utf8');
-  await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareLabsStrategy(source));
+  await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareTradeStops(prepareLabsStrategy(source)));
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
+  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh'])
+    await writeFile(resolve(output,file),await readFile(new URL('./'+file,import.meta.url)));
   for (const file of ['NewsEngine.mqh','NewsPolicy.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));
   console.log('Private community build prepared; original source unchanged.');

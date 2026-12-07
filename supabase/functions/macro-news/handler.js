@@ -1,7 +1,9 @@
 import { readBoundedJson, workerAuthorized } from '../galaxy-labs/protocol.js';
 
 const eventFields = ['event_id','event_group_id','event_type','event_name','country','currency','reference_period','source_name','source_url','source_uid','source_timezone','scheduled_at_utc','scheduled_at_new_york','scheduled_at_bogota','scheduled_at_broker','execution_at_utc','execution_at_bogota','daylight_saving_active','verification_status','last_verified_at','trading_allowed','trading_strategy','execution_status','previous_value','forecast_value','actual_value','revised_previous_value','order_ticket','audit_log'];
-const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit','policy','account','capitalProtection'];
+const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit','policy','account','capitalProtection','tradeControl','identityKey'];
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const closeResults=new Set(['','CLOSED','UNCONFIRMED','EXPIRED','POSITION_CHANGED','QUOTE_UNAVAILABLE','NOT_IN_PROFIT','TRADING_UNAVAILABLE']);
 const families = new Set(['US_NFP','US_CPI','US_PPI','US_FOMC','US_FOMC_MINUTES']);
 const tradingFamilies = new Set(['US_NFP','US_CPI','US_PPI']);
 const states = new Set(['SCHEDULED','VERIFIED','ARMED','VALIDATING','SUBMITTING','PENDING','TRIGGERED','PRE_NEWS_TRIGGER','EXPIRED','CANCELLED','BLOCKED','SKIPPED','ERROR','COMPLETED']);
@@ -57,6 +59,20 @@ export function validateMacroSync(body, now = Date.now()) {
       if(!Number.isFinite(p.capitalReference)||p.capitalReference<=0||!Number.isFinite(p.lossLimit)||p.lossLimit<=0||p.lossLimit>=p.capitalReference
         || typeof p.currency!=='string'||!/^[A-Z]{3,8}$/.test(p.currency)||typeof p.triggered!=='boolean') throw Error('INVALID_REQUEST');
     }
+    if(r.tradeControl!=null){
+      const c=select(r.tradeControl,['version','ready','holdBreakEven','preferenceRevision','position','lastRequest','lastResult']);
+      if(c.ready!==undefined&&typeof c.ready!=='boolean')throw Error('INVALID_REQUEST');
+      c.ready=c.ready===true;
+      if(!/^[a-f0-9]{64}$/.test(r.identityKey||'')||c.version!==1||typeof c.holdBreakEven!=='boolean'||!Number.isSafeInteger(c.preferenceRevision)||c.preferenceRevision<0
+        ||typeof c.lastRequest!=='string'||(c.lastRequest!==''&&!uuid.test(c.lastRequest))||!closeResults.has(c.lastResult))throw Error('INVALID_REQUEST');
+      if(c.position!==null){
+        const p=select(c.position||{},['ticket','positionId','kind','net','inProfit']);
+        if(!/^[1-9][0-9]{0,19}$/.test(p.ticket||'')||!/^[1-9][0-9]{0,19}$/.test(p.positionId||'')||!['traditional','news'].includes(p.kind)
+          ||typeof p.inProfit!=='boolean'||(p.net!==null&&(!Number.isFinite(p.net)||Math.abs(p.net)>1e12))||(p.inProfit&&!(p.net>0)))throw Error('INVALID_REQUEST');
+        c.position=p;
+      }
+      r.tradeControl=c;
+    }
     return r;
   });
   return { events, reports, asOf: body.asOf };
@@ -86,13 +102,28 @@ export function createMacroHandler({ authenticate, userRpc, adminRpc, workerToke
       if (body?.action === 'sync') {
         if (!await workerAuthorized(request.headers.get('x-galaxy-labs-worker') || '', workerToken?.() || '', cryptoApi)) return json({error:'AUTH_REQUIRED'},401);
         const data = validateMacroSync(body, now());
-        return json(await adminRpc('ingest_macro_news',{p_events:data.events,p_reports:data.reports,p_as_of:data.asOf}));
+        const ingested=await adminRpc('ingest_macro_news',{p_events:data.events,p_reports:data.reports,p_as_of:data.asOf});
+        return json({...ingested,controls:await adminRpc('get_galaxy_trade_control_jobs',{})});
       }
-      if (body?.action !== 'status') return json({error:'INVALID_REQUEST'},400);
+      if (!['status','trade-status','trade-preference','trade-close'].includes(body?.action)) return json({error:'INVALID_REQUEST'},400);
       const authorization=request.headers.get('authorization') || '';
       let profile; try { profile = await authenticate(authorization); } catch { return json({error:'AUTH_REQUIRED'},401); }
       if (!profile || profile.status !== 'ACTIVE' || profile.isGuest || profile.is_guest) return json({error:'ACCESS_DENIED'},403);
+      if(body.action.startsWith('trade-')){
+        if(!['owner-demo','owner-real'].includes(body.scope)&&!uuid.test(body.scope||''))throw Error('INVALID_REQUEST');
+        if(body.action==='trade-status')return json(await userRpc(authorization,'get_galaxy_trade_control',{p_scope:body.scope}));
+        if(body.action==='trade-preference'){
+          if(typeof body.holdBreakEven!=='boolean')throw Error('INVALID_REQUEST');
+          return json(await userRpc(authorization,'set_galaxy_trade_preference',{p_scope:body.scope,p_hold:body.holdBreakEven}),202);
+        }
+        if(!/^[1-9][0-9]{0,19}$/.test(body.ticket||'')||!/^[1-9][0-9]{0,19}$/.test(body.positionId||'')||!/^[a-f0-9]{64}$/.test(body.identityKey||''))throw Error('INVALID_REQUEST');
+        return json(await userRpc(authorization,'request_galaxy_profit_close',{p_scope:body.scope,p_ticket:body.ticket,p_position_id:body.positionId,p_identity_key:body.identityKey}),202);
+      }
       return json(await userRpc(authorization,'get_macro_news',{}));
-    } catch (error) { return json({error:error.message === 'INVALID_REQUEST' ? 'INVALID_REQUEST':'SERVICE_UNAVAILABLE'},error.message === 'INVALID_REQUEST'?400:503); }
+    } catch (error) {
+      const known=['INVALID_REQUEST','ACCESS_DENIED','CONNECTION_NOT_FOUND','WORKER_OFFLINE','POSITION_CHANGED','NOT_IN_PROFIT','CLOSE_PENDING'];
+      const code=known.includes(error.message)?error.message:'SERVICE_UNAVAILABLE';
+      return json({error:code},code==='INVALID_REQUEST'?400:code==='ACCESS_DENIED'?403:code==='CONNECTION_NOT_FOUND'?404:['SERVICE_UNAVAILABLE','WORKER_OFFLINE'].includes(code)?503:409);
+    }
   };
 }

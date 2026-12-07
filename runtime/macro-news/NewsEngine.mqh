@@ -633,7 +633,7 @@ void NewsStatus()
       "\",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),8)+",\"margin\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN),8)+
       ",\"freeMargin\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE),8)+",\"stopOutMode\":"+
       IntegerToString(AccountInfoInteger(ACCOUNT_MARGIN_SO_MODE))+",\"stopOutLevel\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_SO_SO),8)+
-      ",\"marginCallLevel\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_SO_CALL),8)+"},\"capitalProtection\":"+protection+"}";
+      ",\"marginCallLevel\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_SO_CALL),8)+"},\"capitalProtection\":"+protection+",\"tradeControl\":"+GalaxyTradeSnapshot()+"}";
    int file=FileOpen("macro-news-status.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);
    if(file==INVALID_HANDLE) return;
    FileWriteString(file,json);FileFlush(file);FileClose(file);

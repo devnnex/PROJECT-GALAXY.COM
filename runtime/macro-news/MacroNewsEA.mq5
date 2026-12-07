@@ -1,6 +1,8 @@
 // Additive wrapper: a private adapter redirects real risk checks; original source is never modified/published.
 bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
+double GalaxyStopPrice(bool buy,double entry,double close,double advance);
+string GalaxyTradeSnapshot();
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -12,6 +14,7 @@ bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double s
 bool NewsOriginalRisk(double lots,double price,double stop);
 bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
+#include "TradeControl.mqh"
 bool newsTraditionalWasAllowed=false;
 
 bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
@@ -22,7 +25,7 @@ bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 }
 bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
-   return NewsTraditionalAllowed() &&
+   return GalaxyTradeEntryAllowed() && NewsTraditionalAllowed() &&
       (!LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY)) ||
        OwnerAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
 }
@@ -46,16 +49,17 @@ int OnInit()
    NewsPulse(magicEA,LoteDeseado,true);
    return INIT_SUCCEEDED;
 }
-void OnTimer() { NewsPulse(magicEA,LoteDeseado,true); }
+void OnTimer() { GalaxyTradePulse();NewsPulse(magicEA,LoteDeseado,true); }
 void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeRequest &request,const MqlTradeResult &result)
 {
    if(transaction.symbol==_Symbol) NewsOnTradeTransaction(transaction);
 }
 void OnTick()
 {
+   GalaxyTradePulse();
    NewsManageOnTick();
    NewsPulse(magicEA,LoteDeseado,true);
-   bool allowed=NewsTraditionalAllowed();
+   bool allowed=NewsTraditionalAllowed() && GalaxyTradeEntryAllowed();
    if(allowed && !newsTraditionalWasAllowed) ultimaBarra=0;
    newsTraditionalWasAllowed=allowed;
    if(allowed) GalaxyOriginalOnTick();else GestionarStops();

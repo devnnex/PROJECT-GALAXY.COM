@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Outbound schedule sync + atomic local feeds. Never sends a trading command."""
+"""Outbound calendar sync and authenticated, scoped trade-control file delivery."""
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import concurrent.futures
@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import sqlite3
 import subprocess
 import time
@@ -17,6 +18,9 @@ from news_calendar import BLS_ICS, FAMILIES, bls_schedule, fed_schedule, ical_ev
 
 UTC = timezone.utc
 ROOT = Path('/var/lib/galaxy-macro-news')
+LABS_STATE_ROOT = Path('/var/lib/galaxy-labs')
+OWNER_UPGRADE_SOURCE = Path('/var/lib/galaxy-macro-build/MacroNewsEA.ex5')
+OWNER_UPGRADE_TARGET = Path('/srv/apps/mt5/demo/terminal/MQL5/Experts/Devnex/XAUUSD_Ruptura_Rangos_M1_M5.ex5')
 
 
 def direct_download(url):
@@ -208,7 +212,7 @@ def read_reports(now):
                 continue
             connection_id = None
             if target.startswith('slot-'):
-                state = json.loads((Path('/var/lib/galaxy-labs') / (target + '.json')).read_text())
+                state = json.loads((LABS_STATE_ROOT / (target + '.json')).read_text())
                 heartbeat = json.loads((folder / 'galaxy-labs-heartbeat.json').read_text())
                 if (state.get('removed') or str(report.get('login')) != state.get('login') or
                     str(heartbeat.get('login')) != state.get('login') or
@@ -216,7 +220,9 @@ def read_reports(now):
                     continue
                 connection_id = state.get('id')
             # Never expose broker login, credentials, directories or controller leases.
-            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode', 'policy', 'account', 'capitalProtection')}
+            identity = hashlib.sha256(f"{report.get('mode')}:{report.get('login')}".encode()).hexdigest()
+            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode', 'policy', 'account', 'capitalProtection', 'tradeControl')}
+            report['identityKey'] = identity
             report['target'] = target
             report['connectionId'] = connection_id
             audit_path = folder / 'macro-news-audit.csv'
@@ -250,6 +256,96 @@ def publish(store, now, reports):
     with urllib.request.urlopen(request, timeout=10) as response:
         if response.status != 200:
             raise ValueError('PUBLISH_FAILED')
+        result = json.loads(response.read(131073))
+    deliver_trade_controls(result.get('controls', []), datetime.now(UTC))
+
+
+def deliver_trade_controls(controls, now):
+    if not isinstance(controls, list) or len(controls) > 9:
+        raise ValueError('INVALID_CONTROLS')
+    targets = {target: (folder, user) for target, folder, user in terminal_targets()}
+    for control in controls:
+        if not isinstance(control, dict):
+            continue
+        target, scope = control.get('target'), control.get('scope')
+        if target not in targets or not isinstance(scope, str) or not re.fullmatch(r'[a-z0-9-]{1,64}', scope):
+            continue
+        folder, user = targets[target]
+        try:
+            path = folder / 'macro-news-status.json'
+            if path.is_symlink() or path.stat().st_size > 16384 or not -2 <= now.timestamp() - path.stat().st_mtime <= 20:
+                continue
+            current = json.loads(path.read_text())
+            login, mode = current.get('login'), current.get('mode')
+            if not isinstance(login, str) or not re.fullmatch(r'[1-9][0-9]{0,17}', login) or type(mode) is not int or mode not in (0, 2):
+                continue
+            if target in ('owner-demo', 'owner-real') and mode != (0 if target == 'owner-demo' else 2):
+                continue
+            identity = hashlib.sha256(f'{mode}:{login}'.encode()).hexdigest()
+            if control.get('identityKey') != identity:
+                continue
+            if target.startswith('slot-'):
+                state = json.loads((LABS_STATE_ROOT / (target + '.json')).read_text())
+                if state.get('removed') or state.get('id') != control.get('connectionId') or state.get('id') != scope or state.get('login') != login:
+                    continue
+            elif scope != target:
+                continue
+            revision, hold = control.get('revision'), control.get('holdBreakEven')
+            if type(revision) is not int or not 0 <= revision <= 9007199254740991 or type(hold) is not bool:
+                continue
+            request, position, ticket, expiry = 'none', '0', '0', 0
+            command = control.get('command')
+            if command is not None:
+                if (command.get('identityKey') != identity or not re.fullmatch(r'[a-f0-9-]{36}', command.get('id', ''))
+                        or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('positionId', ''))
+                        or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('ticket', ''))
+                        or type(command.get('expiresAt')) is not int or not now.timestamp() <= command['expiresAt'] <= now.timestamp() + 60):
+                    continue
+                request, position, ticket, expiry = command['id'], command['positionId'], command['ticket'], command['expiresAt']
+            content = f'1,{int(now.timestamp())},{login},{scope},{revision},{int(hold)},{request},{position},{ticket},{expiry}\n'
+            atomic(folder / 'galaxy-trade-control.csv', content, user)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+
+
+def maintain_owner_upgrade(now):
+    """A root-created marker pauses only owner-demo entries; native evidence gates replacement."""
+    marker = ROOT / 'owner-demo-upgrade.json'
+    if not marker.exists():
+        return
+    try:
+        plan = json.loads(marker.read_text())
+        source, target = OWNER_UPGRADE_SOURCE, OWNER_UPGRADE_TARGET
+        folder = target.parents[2] / 'Files'
+        if not re.fullmatch(r'[a-f0-9]{64}', plan.get('sha256', '')) or hashlib.sha256(source.read_bytes()).hexdigest() != plan['sha256']:
+            return
+        if plan.get('phase') != 'flat-authorized':
+            probe_path, status_path = folder / 'galaxy-runtime-probe.json', folder / 'macro-news-status.json'
+            if any(p.is_symlink() or not -2 <= now.timestamp()-p.stat().st_mtime <= 4 for p in (probe_path, status_path)):
+                return
+            probe, status = json.loads(probe_path.read_text()), json.loads(status_path.read_text())
+            if (probe.get('schema') != 1 or probe.get('connected') is not True or probe.get('login') != status.get('login')
+                    or status.get('mode') != 0 or status.get('traditionalBlocked') is not True
+                    or type(probe.get('positions')) is not int or probe['positions'] != 0
+                    or type(probe.get('orders')) is not int or probe['orders'] != 0):
+                return
+            plan['phase'] = 'flat-authorized'
+            atomic(marker, json.dumps(plan), 'root')
+        subprocess.run(['systemctl','stop','mt5-terminal@demo.service'], check=True, timeout=30)
+        stat = target.stat()
+        temporary = target.with_name(target.name+'.upgrade-tmp')
+        temporary.write_bytes(source.read_bytes());os.chown(temporary,stat.st_uid,stat.st_gid);os.chmod(temporary,stat.st_mode)
+        os.replace(temporary,target)
+        # Release only the upgrade pause; preserve a separately requested emergency stop.
+        feed_path = folder / 'macro-news-calendar.csv'
+        lines = feed_path.read_text().splitlines();header=lines[0].split(',')
+        header[4] = str(int((ROOT/'EMERGENCY_STOP').exists()));header[1]=str(int(now.timestamp()))
+        atomic(feed_path, ','.join(header)+'\n'+'\n'.join(lines[1:])+'\n', 'mt5-demo')
+        subprocess.run(['systemctl','start','mt5-terminal@demo.service'], check=True, timeout=30)
+        marker.unlink()
+        print('Owner demo binary updated after native flat/entry-disabled confirmation.', flush=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        print('Owner binary upgrade awaiting safe retry.', flush=True)
 
 
 def main():
@@ -270,9 +366,14 @@ def main():
         for _, folder, user in terminal_targets():
             if folder.is_dir():
                 try:
-                    atomic(folder / 'macro-news-calendar.csv', content, user)
+                    target_content = content
+                    if user == 'mt5-demo' and (ROOT/'owner-demo-upgrade.json').exists():
+                        lines = content.splitlines();header = lines[0].split(',');header[4]='1'
+                        target_content = ','.join(header)+'\n'+'\n'.join(lines[1:])+'\n'
+                    atomic(folder / 'macro-news-calendar.csv', target_content, user)
                 except (OSError, ValueError, KeyError):
                     print('Local calendar target unavailable', flush=True)
+        maintain_owner_upgrade(now)
         if time.monotonic() >= next_publish:
             try:
                 publish(store, now, read_reports(now))

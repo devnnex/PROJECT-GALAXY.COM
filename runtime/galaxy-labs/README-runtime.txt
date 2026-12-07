@@ -1,7 +1,8 @@
 GALAXY LABS RUNTIME
 
-These files apply only to the seven shared community demo/real slots. They never administer
-the owner's existing demo/real directories, credentials or systemd units.
+worker.py administers only the seven community demo/real slots, never the owner's
+directories, credentials or units. The shared trade-control/stop-policy headers
+also build into the owner adapter; its safe rollout belongs to macro-news/service.py.
 
 Private build dependency
 prepare-build.mjs derives DevnexOriginal.mqh privately from the owner's
@@ -9,7 +10,11 @@ XAUUSD_Ruptura_Rangos_M1_M5.mq5. It preserves original inputs, adapts the
 requested lot references, and routes the single risk acceptance call through
 the wrapper. Keep that dependency and generated EX5 files outside the public
 repository. Compile GalaxyLabs.mq5 with RealRiskPolicy.mqh, RealRiskBroker.mqh and the standard
-MQL5 Include directory. The original strategy file is not modified.
+MQL5 Include directory, plus TradeControl.mqh and TradeStopPolicy.mqh. The private
+stop adapter redirects only the theoretical stop price calculation; the original
+strategy file is not modified. Opt-in holds BE until +20 USD, then trails at5 USD.
+Authenticated position-close commands are owner-only, exact-position, profit-only
+and expire in30 seconds. Their local durable claim prevents automatic replay.
 
 Real USD policy v2: required equity is 1.10 times broker-calculated loss to the
 stop, rounded up to account money precision. USD10 estimated loss implies USD11;

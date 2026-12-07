@@ -189,6 +189,14 @@ credentials. Do not stop the calendar feed while an adapter remains installed: m
 feeds block new entries. Do not delete a submission journal to retry an uncertain order;
 reconcile its broker orders, positions and history first.
 
+## Authenticated position management
+
+The optional traditional stop preference is connection-owned: BE at the existing +5 USD trigger, held at entry until +20 USD favorable price movement, then the existing 5 USD trailing distance. Existing stop improvement, tick rounding and native validity checks remain. News stops and capital protection do not change. Only the verified Elkin identity may queue an exact-position profit close; member preference changes and owner close requests use the user JWT and independent SQL authorization.
+
+`TradeControl.mqh` consumes a private atomic CSV delivered by the calendar service from authenticated SQL jobs. It rechecks account/position identity and positive net including known entry costs and swap before a single synchronous broker close. A durable claim prevents automatic replay. Commands expire after 30 seconds. Observed configuration revisions, requested/confirmed outcomes and position evidence are scoped to the connection. The service never submits a broker order itself.
+
+Owner demo upgrades use `RuntimeProbe.mq5`, an indicator with no trading calls, and a private `owner-demo-upgrade.json` marker. The marker pauses only that terminal's entries while leaving existing management running. The updater requires fresh native zero positions/orders plus confirmed entry blocking, persists its authorization, then installs/restarts. A separate global emergency stop stays active across this upgrade. Real owner trading is never enabled by an upgrade.
+
 ## Validation and release
 
 Use simulated clocks for EST/EDT, gate/exit boundaries and submission windows. Compile
