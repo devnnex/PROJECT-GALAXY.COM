@@ -22,11 +22,7 @@ export function ScannerNotice({ notice, onOpen, onClose }) {
   const { trade: levels } = parseScannerNotice(notice);
   return <aside className="bgt-notice" role="status" aria-live="polite"><div className="bgt-notice-head"><img className="bgt-notice-logo" src={`${import.meta.env.BASE_URL}galaxy-notification.png`} alt="Galaxy" /><div><small>BLACK GALAXY TRADE</small><strong>{scannerNoticeTitle(notice)}</strong></div><button className="icon-button" onClick={onClose} aria-label="Cerrar aviso"><X /></button></div><TradeLevels trade={levels} /><button className="bgt-open" onClick={onOpen}>Ver señal e historial <ArrowUpRight size={16} /></button></aside>;
 }
-export function ScannerNotificationLabel({ notice }) {
-  const { event } = parseScannerNotice(notice);
-  if (!event) return scannerNoticeTitle(notice);
-  return <><span className={`bgt-badge ${eventTone(event)}`}>{event}</span> {String(scannerNoticeTitle(notice)).replace(/^(?:🔵|🔴|✅)?\s*(?:BUY|SELL|TP[123]|SL)\s*(?:·\s*)?/u, '')}</>;
-}
+export { ScannerNotificationLabel } from './ScannerNotificationLabel';
 
 function QuoteStatus({ data, loading, unavailable }) {
   const [now, setNow] = useState(Date.now);

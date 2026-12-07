@@ -1,5 +1,5 @@
 const CACHE = 'galaxy-shell-__GALAXY_BUILD_ID__';
-const SHELL = ['index.html', 'manifest.webmanifest', 'galaxy-icon.svg', 'galaxy-notification.png', 'pwa-launch.js?build=__GALAXY_BUILD_ID__', 'pwa-launch.css?build=__GALAXY_BUILD_ID__', 'galaxy-launch.mp4?build=__GALAXY_BUILD_ID__', 'galaxy-launch-poster.webp?build=__GALAXY_BUILD_ID__', 'galaxy-launch-motion.svg?build=__GALAXY_BUILD_ID__'];
+const SHELL = ['index.html', 'manifest.webmanifest', 'galaxy-icon.svg', 'galaxy-notification.png'];
 const scopedUrl = (path) => new URL(path, self.registration.scope).href;
 self.addEventListener('install', (event) => event.waitUntil(
   caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((path) => new Request(scopedUrl(path), { cache: 'reload' })))).then(() => self.skipWaiting()),

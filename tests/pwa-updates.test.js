@@ -23,8 +23,8 @@ it('detects a new build on interaction and reloads automatically without reinsta
   expect(registration.update).toHaveBeenCalled(); expect(reload).toHaveBeenCalledOnce(); stop();
 });
 
-it('defers automatic updates until the PWA presentation has actually finished', async () => {
-  document.querySelector = selector => selector.includes('#pwa-launch') ? {} : null;
+it('defers automatic updates while a dialog is open', async () => {
+  document.querySelector = selector => selector.includes('[role="dialog"]') ? {} : null;
   const stop = startPwaUpdates({ baseUrl: './', buildId: 'old' }); await tick();
   events.dispatchEvent(new Event('click')); await tick(); await tick();
   expect(reload).not.toHaveBeenCalled();
@@ -64,7 +64,7 @@ function worker() {
   vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replaceAll('__GALAXY_BUILD_ID__', 'release-test'), context);
   return { handlers, showNotification, client, context };
 }
-it('preloads the versioned intro, video and poster for an installed app startup', async () => {
+it('installs only the essential lightweight shell resources', async () => {
   const { handlers, context } = worker();
   const addAll = vi.fn(async () => {});
   context.caches.open = vi.fn(async () => ({ addAll }));
@@ -72,11 +72,7 @@ it('preloads the versioned intro, video and poster for an installed app startup'
   let pending;
   handlers.install({ waitUntil: value => { pending = value; } }); await pending;
   const urls = addAll.mock.calls[0][0].map(request => request.url);
-  expect(urls).toContain('https://galaxy.test/dist/pwa-launch.js?build=release-test');
-  expect(urls).toContain('https://galaxy.test/dist/pwa-launch.css?build=release-test');
-  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch.mp4?build=release-test');
-  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-poster.webp?build=release-test');
-  expect(urls).toContain('https://galaxy.test/dist/galaxy-launch-motion.svg?build=release-test');
+  expect(urls).toEqual(['index.html','manifest.webmanifest','galaxy-icon.svg','galaxy-notification.png'].map(path=>'https://galaxy.test/dist/'+path));
 });
 it('displays a branded push with a stable tag and routes clicks only within the PWA scope', async () => {
   const { handlers, showNotification, client } = worker();

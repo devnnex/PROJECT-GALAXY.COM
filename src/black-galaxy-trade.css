@@ -8,11 +8,6 @@
 .bgt-sim-launch{position:absolute;top:13px;right:12px;display:flex;align-items:center;gap:5px;padding:7px 8px;border:1px solid #c4a77455;border-radius:9px;background:#d9b56d12;color:#e6c98f;font-size:10px;transition:background .2s,box-shadow .2s}
 .bgt-stats .bgt-sim-launch>span{color:inherit;font-size:10px}
 .bgt-sim-launch:hover{background:#d9b56d29;box-shadow:0 0 18px #c9a96915}
-.bgt-badge{display:inline-flex!important;align-items:center;justify-content:center;gap:4px;white-space:nowrap;min-width:38px;padding:5px 9px;border-radius:6px;font-size:10px;font-weight:700;line-height:1.3;letter-spacing:.02em}
-.bgt-badge.win{background:#087c50;color:#fff!important;border:1px solid #52df9b35}
-.bgt-badge.loss{background:#b52e47;color:#fff!important;border:1px solid #ff819535}
-.bgt-badge.neutral{background:#fff;color:#101720!important;border:1px solid #d4dae4}
-.bgt-badge.pending{background:#252f43;color:#d4def0!important;border:1px solid #ffffff17}
 .bgt-history>.bgt-trade-win{border-color:#13946955;background:linear-gradient(115deg,#0b3c2d,#121e25)}
 .bgt-history>.bgt-trade-loss{border-color:#cd465955;background:linear-gradient(115deg,#48202b,#211b29)}
 .bgt-trade-win .bgt-history-title{background:#087548;color:#fff}
@@ -39,7 +34,6 @@
 .bgt-audio-test{font-size:10px;background:none;padding:3px 8px}
 .bgt-notice-logo{width:34px;height:34px;object-fit:contain;border-radius:9px;flex-shrink:0}
 .notice-icon.scanner_signal img{width:32px;height:32px;object-fit:contain;border-radius:8px}
-.notification-list .bgt-badge{font-size:9px;padding:3px 6px;margin-right:3px}
 
 /* The simulator is loaded on demand and scrolls independently of the page. */
 .bgt-simulator-backdrop{position:fixed;inset:0;z-index:2100;display:grid;place-items:center;background:#05090dd4;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:24px;color:#edf2fb;animation:bgt-in .2s ease-out}

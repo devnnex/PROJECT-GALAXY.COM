@@ -19,16 +19,9 @@ import { manualPayment, PAYMENT_CONTACT_EMAIL, PAYMENT_NETWORKS } from './paymen
 import NeuralCanvas from './components/NeuralCanvas';
 import AuthGate from './components/AuthGate';
 import { DeleteUserDialog, InvitationForm, WalletActivity } from './components/RegistrationManagement';
-import MeetingStudio from './components/MeetingStudio';
-import CalendarPage from './components/CalendarPage';
-import ProfitCalendarPage from './components/ProfitCalendarPage';
 import ConstellationAvatar from './components/ConstellationAvatar';
-import GalaxyStore from './components/GalaxyStore';
-import ReportsPage from './components/ReportsPage';
-import DirectMessagesPage from './components/DirectMessagesPage';
 import ProfilePhotoCropper from './components/ProfilePhotoCropper';
 import AdminUserEditor from './components/AdminUserEditor';
-import BlackGalaxyTrade, { ScannerNotice } from './components/BlackGalaxyTrade';
 import NotificationCenter from './components/NotificationCenter';
 import { useNotificationInbox } from './services/use-notification-inbox';
 import { watchVisibleResource } from './services/visible-refresh';
@@ -44,6 +37,16 @@ import vipMembershipImage from '../Membresia-VIP.jpeg';
 const GalaxyAssistant = lazy(() => import('./components/GalaxyAssistant'));
 const GalaxyLabs = lazy(() => import('./components/GalaxyLabs'));
 const ReferralSimulator = lazy(() => import('./components/ReferralSimulator'));
+const MeetingStudio = lazy(() => import('./components/MeetingStudio'));
+const CalendarPage = lazy(() => import('./components/CalendarPage'));
+const ProfitCalendarPage = lazy(() => import('./components/ProfitCalendarPage'));
+const GalaxyStore = lazy(() => import('./components/GalaxyStore'));
+const ReportsPage = lazy(() => import('./components/ReportsPage'));
+const DirectMessagesPage = lazy(() => import('./components/DirectMessagesPage'));
+const BlackGalaxyTrade = lazy(() => import('./components/BlackGalaxyTrade'));
+const ScannerNotice = lazy(() => import('./components/BlackGalaxyTrade').then(module => ({ default: module.ScannerNotice })));
+
+function SectionLoading() { return <p className="section-loading" role="status">Cargando sección…</p>; }
 
 const SCANNER_OWNER_EMAIL = 'elkin56ty@gmail.com';
 const isScannerOwner = (user) => String(user?.email || '').trim().toLowerCase() === SCANNER_OWNER_EMAIL;
@@ -283,6 +286,9 @@ function AppShell({ user, onUserChange, onLogout }) {
   const [page, setPage] = useState(() => initialSection(location.search, availableNavigation.map(([id]) => id), inviteToken || new URLSearchParams(location.search).has('meeting') || localStorage.getItem(`galaxy_active_meeting_${user.id}`) ? 'meetings' : isAdmin ? 'dashboard' : 'meetings')); const [menu, setMenu] = useState(false); const [command, setCommand] = useState(false); const [selectedProduct, setSelectedProduct] = useState(null); const [toastItem, setToastItem] = useState(null); const [lotajesOpen, setLotajesOpen] = useState(!user.isGuest && !isTelegramReturn(location.search)); const [vipPromoOpen, setVipPromoOpen] = useState(false);
   const [meetingSession, setMeetingSession] = useState({ active: false, joined: false, title: '', audioBlocked: false });
   const [activeNotice, setActiveNotice] = useState(null); const [noticeBusy, setNoticeBusy] = useState(false); const [dismissedNotices, setDismissedNotices] = useState(() => new Set()); const [joinRequest, setJoinRequest] = useState(null);
+  const [meetingLoaded,setMeetingLoaded] = useState(() => Boolean(localStorage.getItem(`galaxy_active_meeting_${user.id}`)));
+  const needsMeeting = page === 'meetings' || Boolean(joinRequest) || meetingSession.active;
+  useEffect(() => { if (needsMeeting) setMeetingLoaded(true); }, [needsMeeting]);
   const [directUnread, setDirectUnread] = useState(0);
   useEffect(() => {
     if (!menu) return undefined;
@@ -494,7 +500,7 @@ function AppShell({ user, onUserChange, onLogout }) {
   return <div className="app-shell">
     <aside id="galaxy-sidebar" className={`sidebar ${menu ? 'open' : ''}`} role={menu ? 'dialog' : undefined} aria-modal={menu ? true : undefined} aria-label={english ? 'Main menu' : 'Menú principal'}><div className="sidebar-top"><Brand /><button className="mobile-close icon-button" aria-label={english ? 'Close menu' : 'Cerrar menú'} onClick={() => setMenu(false)}><X /></button></div><nav>{availableNavigation.map(([id, label, Icon]) => <button className={page === id ? 'active' : ''} onClick={() => navigate(id)} key={id}><Icon /><span>{label}</span>{id === 'messages' && directUnread > 0 && <i>{Math.min(directUnread, 99)}</i>}</button>)}</nav><div className="sidebar-bottom"><button onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><div><strong>{representedUser.name}</strong><span>{isAdmin ? 'ADMIN' : english ? 'COMMUNITY' : 'COMUNIDAD'} · LVL {representedUser.level}</span></div><MoreHorizontal /></button><button className="logout-button" onClick={onLogout}><LogOut /> {english ? 'Sign out' : 'Cerrar sesión'}</button></div></aside>
     {menu && <button className="sidebar-scrim" aria-label="Cerrar menú" onClick={() => setMenu(false)} />}
-    <main className="app-main"><header className="topbar"><button className="mobile-menu icon-button" aria-label={english ? 'Open menu' : 'Abrir menú'} aria-expanded={menu} aria-controls="galaxy-sidebar" onClick={() => setMenu(true)}><Menu /></button><span className="mobile-title">{activeLabel}</span><button className="command-trigger" onClick={() => setCommand(true)}><Search /><span>{english ? 'Search Galaxy' : 'Buscar en Galaxy'}</span><kbd>Ctrl K</kbd></button><div className="top-actions"><button className="icon-button notification-button" onClick={() => { if (!notices) setScannerQueue([]); inbox.toggle(); }} aria-expanded={notices} aria-controls="galaxy-notification-center" aria-label={english ? 'Notifications' : 'Notificaciones'}><Bell />{unread > 0 && <i>{Math.min(unread, 99)}</i>}</button><button className="avatar-button" onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><ChevronDown /></button></div></header><div className="page-content"><div className={`meeting-route ${page === 'meetings' ? 'active' : 'background'}`}><MeetingStudio toast={toast} user={representedUser} joinRequest={joinRequest} onSessionChange={setMeetingSession} canCreate={isMeetingOwner(user)} /></div>{page !== 'meetings' && <div className="standard-route">{content}</div>}</div></main>
+    <main className="app-main"><header className="topbar"><button className="mobile-menu icon-button" aria-label={english ? 'Open menu' : 'Abrir menú'} aria-expanded={menu} aria-controls="galaxy-sidebar" onClick={() => setMenu(true)}><Menu /></button><span className="mobile-title">{activeLabel}</span><button className="command-trigger" onClick={() => setCommand(true)}><Search /><span>{english ? 'Search Galaxy' : 'Buscar en Galaxy'}</span><kbd>Ctrl K</kbd></button><div className="top-actions"><button className="icon-button notification-button" onClick={() => { if (!notices) setScannerQueue([]); inbox.toggle(); }} aria-expanded={notices} aria-controls="galaxy-notification-center" aria-label={english ? 'Notifications' : 'Notificaciones'}><Bell />{unread > 0 && <i>{Math.min(unread, 99)}</i>}</button><button className="avatar-button" onClick={() => navigate('profile')}><ConstellationAvatar className="avatar" seed={representedUser.id} name={representedUser.name} src={representedUser.avatar} membership={representedUser.membership} /><ChevronDown /></button></div></header><div className="page-content"><div className={`meeting-route ${page === 'meetings' ? 'active' : 'background'}`}>{(needsMeeting || meetingLoaded) && <Suspense fallback={<SectionLoading />}><MeetingStudio toast={toast} user={representedUser} joinRequest={joinRequest} onSessionChange={setMeetingSession} canCreate={isMeetingOwner(user)} /></Suspense>}</div>{page !== 'meetings' && <div className="standard-route"><Suspense fallback={<SectionLoading />}>{content}</Suspense></div>}</div></main>
     {meetingSession.active && page !== 'meetings' && <div className="background-meeting-bar glass"><button className="background-meeting-main" onClick={() => navigate('meetings')}><span className="meeting-live-dot" /><span><strong>{meetingSession.title || 'Reunión en curso'}</strong><small>{meetingSession.waiting ? 'Esperando admisión' : 'Audio y conexión activos en segundo plano'}</small></span></button>{meetingSession.audioBlocked && <button className="background-audio-button" title="Activar sonido" onClick={() => window.dispatchEvent(new Event('galaxy:resume-meeting-audio'))}><Volume2 /></button>}<button className="secondary-button" onClick={() => navigate('meetings')}>Volver</button></div>}
     <MobileNavigation items={availableNavigation} page={page} navigate={navigate} />
     {!user.isGuest && <Suspense fallback={null}><GalaxyAssistant key={user.id} user={user} section={page} navigate={navigate} onAction={handleAssistantAction} availableIds={availableNavigation.map(([id]) => id)} meetingActive={meetingSession.active} /></Suspense>}
@@ -504,7 +510,7 @@ function AppShell({ user, onUserChange, onLogout }) {
     {!lotajesOpen && vipPromoOpen && page === 'marketplace' && <PromotionImageModal image={vipMembershipImage} alt="Membresía VIP anual" onClose={() => setVipPromoOpen(false)} className="vip-promotion" />}
     <NotificationActionModal notice={activeNotice} busy={noticeBusy} onAccept={() => resolveNotice(true)} onDecline={() => resolveNotice(false)} onClose={closeNotice} />
     {notices && <NotificationCenter items={inbox.visible} unread={unread} busy={inbox.busy} error={inbox.error} cleared={inbox.cleared} english={english} onClose={inbox.close} onOpen={openNotice} onReadAll={markAllRead} />}
-    {scannerQueue[0] && <ScannerNotice notice={scannerQueue[0]} onClose={() => setScannerQueue((current) => current.slice(1))} onOpen={() => { inbox.readAll(); selectScannerNoticeStrategy(scannerQueue[0]); navigate('black-trade'); setScannerQueue((current) => current.slice(1)); }} />}
+    {scannerQueue[0] && <Suspense fallback={null}><ScannerNotice notice={scannerQueue[0]} onClose={() => setScannerQueue((current) => current.slice(1))} onOpen={() => { inbox.readAll(); selectScannerNoticeStrategy(scannerQueue[0]); navigate('black-trade'); setScannerQueue((current) => current.slice(1)); }} /></Suspense>}
     <Toast item={toastItem} />
   </div>;
 }
@@ -513,7 +519,6 @@ export default function App() {
   const sharedIntent = useMemo(() => { const params = new URLSearchParams(location.search); return params.has('invite') || params.has('meeting'); }, []);
   const telegramIntent = useMemo(() => isTelegramReturn(location.search), []);
   const [view, setView] = useState(sharedIntent || telegramIntent || new URLSearchParams(location.hash.slice(1)).has('registration') ? 'auth' : 'landing'); const [user, setUser] = useState(null); const [ready, setReady] = useState(false); const [sessionError, setSessionError] = useState('');
-  useEffect(() => { if (ready) { window.__GALAXY_APP_READY__ = true; window.dispatchEvent(new Event('galaxy:app-ready')); } }, [ready]);
   useEffect(() => {
     let active = true;
     boundedBootstrap(async () => {

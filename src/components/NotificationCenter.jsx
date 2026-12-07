@@ -2,7 +2,7 @@ import { lockAppScroll } from '../services/lock-app-scroll';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, Check, CheckCheck, ChevronRight, FlaskConical, RefreshCw, X } from 'lucide-react';
-import { ScannerNotificationLabel } from './BlackGalaxyTrade';
+import { ScannerNotificationLabel } from './ScannerNotificationLabel';
 import '../notification-center.css';
 
 export default function NotificationCenter({ items, unread, busy, error, cleared, english, onClose, onOpen, onReadAll }) {

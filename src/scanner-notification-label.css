@@ -1,0 +1,6 @@
+.bgt-badge{display:inline-flex!important;align-items:center;justify-content:center;gap:4px;white-space:nowrap;min-width:38px;padding:5px 9px;border-radius:6px;font-size:10px;font-weight:700;line-height:1.3;letter-spacing:.02em}
+.bgt-badge.win{background:#087c50;color:#fff!important;border:1px solid #52df9b35}
+.bgt-badge.loss{background:#b52e47;color:#fff!important;border:1px solid #ff819535}
+.bgt-badge.neutral{background:#fff;color:#101720!important;border:1px solid #d4dae4}
+.bgt-badge.pending{background:#252f43;color:#d4def0!important;border:1px solid #ffffff17}
+.notification-list .bgt-badge{font-size:9px;padding:3px 6px;margin-right:3px}
