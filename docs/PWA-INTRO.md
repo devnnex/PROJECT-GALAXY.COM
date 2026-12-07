@@ -2,6 +2,10 @@
 
 La presentación instalada no tiene botones de reproducción, continuación ni sonido. Termina completa antes de mostrar la aplicación, incluso si el backend carga primero. Una reunión activa no se interrumpe al volver a la PWA.
 
+El reproductor cuenta con una finalización de respaldo a los 8.8 segundos de `playing` para la secuencia de 7.6 segundos si el dispositivo pierde `ended`. Los cambios a la alternativa vectorial reinician solo su temporizador; un límite global de 20 segundos evita bloquear la navegación si fallan los eventos o la señal de readiness. Al regresar de segundo plano también se comprueba ese límite. La consulta inicial de sesión está acotada a 12 segundos: un fallo lleva a autenticación con un mensaje, sin inventar una sesión ni aplicar una respuesta tardía después de desmontar el componente. La animación y el arranque se prueban con relojes simulados y navegador.
+
+`src/config.js` importa explícitamente la configuración pública antes de leerla. Esto evita que un módulo compartido de conexión se evalúe antes del efecto lateral del script de entrada tras dividir el bundle, situación que impedía montar React y emitir `galaxy:app-ready`. Se comprueba el arranque compilado, no solo el reproductor aislado.
+
 Los fotogramas del archivo aportado se trazaron como curvas para reconstruir bordes limpios, conservando su movimiento. `assets/galaxy-intro/motion.json` contiene la secuencia revisable de 190 fotogramas a 25 fps: 7,6 segundos, con una pequeña pausa final para la caída del tono. No se presenta como una filmación 8K nativa.
 
 | Archivo | Uso |

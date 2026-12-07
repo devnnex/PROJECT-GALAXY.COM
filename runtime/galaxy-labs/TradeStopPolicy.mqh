@@ -11,4 +11,12 @@ bool GalaxyCloseProfitAllowed(double net,double floating)
 {
    return MathIsValidNumber(net) && MathIsValidNumber(floating) && net>0 && floating>0;
 }
+bool GalaxyAutomaticGate(bool account,bool ready,bool paused,bool manual,bool uncertain,bool sameBar)
+{
+   return account && ready && !paused && !manual && !uncertain && !sameBar;
+}
+bool GalaxyManualEntryGate(bool account,bool ready,bool exposure,bool uncertain,bool newsAllowed,bool sideAllowed,bool freshQuote)
+{
+   return account && ready && !exposure && !uncertain && newsAllowed && sideAllowed && freshQuote;
+}
 #endif

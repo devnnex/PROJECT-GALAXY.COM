@@ -4,12 +4,12 @@ import { readFile } from 'node:fs/promises';
 const adapter=(await readFile(new URL('../runtime/galaxy-labs/prepare-build.mjs',import.meta.url))).toString('base64');
 const program=`import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {prepareLabsStrategy,prepareOwnerStrategy,prepareTradeStops} from 'file:///var/lib/galaxy-macro-build/prepare-build.mjs';
+import {prepareLabsStrategy,prepareOwnerStrategy,prepareTradeStops,prepareManualStops} from 'file:///var/lib/galaxy-macro-build/prepare-build.mjs';
 const source=await readFile('/srv/apps/mt5/source/XAUUSD_Ruptura_Rangos_M1_M5.mq5','utf8');
 await mkdir('/var/lib/galaxy-macro-build/labs',{recursive:true});
 await writeFile('/var/lib/galaxy-macro-build/original-source.sha256',createHash('sha256').update(source).digest('hex'));
-await writeFile('/var/lib/galaxy-macro-build/DevnexOriginal.mqh',prepareTradeStops(prepareOwnerStrategy(source)));
-await writeFile('/var/lib/galaxy-macro-build/labs/DevnexOriginal.mqh',prepareTradeStops(prepareLabsStrategy(source)));`;
+await writeFile('/var/lib/galaxy-macro-build/DevnexOriginal.mqh',prepareManualStops(prepareTradeStops(prepareOwnerStrategy(source))));
+await writeFile('/var/lib/galaxy-macro-build/labs/DevnexOriginal.mqh',prepareManualStops(prepareTradeStops(prepareLabsStrategy(source))));`;
 const command=`import pathlib,base64,subprocess
 root=pathlib.Path('/var/lib/galaxy-macro-build');root.mkdir(mode=0o700,parents=True,exist_ok=True)
 (root/'prepare-build.mjs').write_bytes(base64.b64decode('${adapter}'))

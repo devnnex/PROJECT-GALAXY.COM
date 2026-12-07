@@ -42,9 +42,18 @@ beforeEach(() => vi.useFakeTimers()); afterEach(() => vi.useRealTimers());
 it('plays the complete presentation with embedded audio even when the backend is already ready', async () => {
   const h = harness({ ready: true }); await flush();
   expect(h.attempts).toEqual([{ muted: false, src: 'https://galaxy.test/dist/galaxy-launch.mp4?build=release-8k' }]);
-  h.video().dispatchEvent(new Event('playing')); await vi.advanceTimersByTimeAsync(11000);
+  h.video().dispatchEvent(new Event('playing')); await vi.advanceTimersByTimeAsync(7500);
   expect(h.overlay()).not.toBeNull(); expect(h.mode()).toBe('video');
   h.video().dispatchEvent(new Event('ended')); await vi.advanceTimersByTimeAsync(400); expect(h.overlay()).toBeNull();
+});
+it('releases a played presentation when the browser never emits ended',async()=>{
+ const h=harness({ready:true});await flush();h.video().dispatchEvent(new Event('playing'));
+ await vi.advanceTimersByTimeAsync(9300);expect(h.overlay()).toBeNull();
+});
+it('never traps navigation when both the media and readiness signals fail',async()=>{
+ const h=harness();await flush();h.video().dispatchEvent(new Event('playing'));
+ await vi.advanceTimersByTimeAsync(21000);expect(h.overlay()).toBeNull();
+ expect(h.document.documentElement.classList.contains('pwa-launching')).toBe(false);
 });
 it('waits for backend readiness after the complete video and does not synthesize a separate chime', async () => {
   const h = harness(); await flush(); h.video().dispatchEvent(new Event('playing')); h.video().dispatchEvent(new Event('ended'));

@@ -29,6 +29,13 @@ export function prepareTradeStops(source) {
   if([...source.matchAll(pattern)].length!==1) throw new Error('Unsupported private stop policy shape');
   return source.replace(pattern,'double teorico=GalaxyStopPrice(compra,entrada,cierre,avance);');
 }
+export function prepareManualStops(source) {
+  const start=source.indexOf('void GestionarStops('),end=source.indexOf('\n}',start);
+  if(start<0||end<0)throw new Error('Unsupported stop-management boundary');
+  const before=source.slice(start,end),guard='if((ulong)PositionGetInteger(POSITION_MAGIC)!=magicEA) continue;';
+  if(before.split(guard).length!==2)throw new Error('Unsupported stop ownership guard');
+  return source.slice(0,start)+before.replace(guard,'if(!GalaxyManagedStopPosition()) continue;')+source.slice(end);
+}
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [sourcePath, outputPath] = process.argv.slice(2);
@@ -38,11 +45,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const output = await realpath(resolve(outputPath));
   if (output === repo || output.startsWith(repo + sep)) throw new Error('Private build must stay outside the repository');
   const source = await readFile(resolve(sourcePath), 'utf8');
-  await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareTradeStops(prepareLabsStrategy(source)));
+  await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareManualStops(prepareTradeStops(prepareLabsStrategy(source))));
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
-  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh'])
+  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh'])
     await writeFile(resolve(output,file),await readFile(new URL('./'+file,import.meta.url)));
   for (const file of ['NewsEngine.mqh','NewsPolicy.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));

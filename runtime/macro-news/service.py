@@ -12,6 +12,8 @@ import pwd
 import re
 import sqlite3
 import subprocess
+import threading
+import tempfile
 import time
 import urllib.request
 from news_calendar import BLS_ICS, FAMILIES, bls_schedule, fed_schedule, ical_events, iso
@@ -154,10 +156,8 @@ def atomic(path, data, user=None):
     path = Path(path)
     if path.is_symlink() or not path.parent.is_dir():
         raise ValueError('UNSAFE_TARGET')
-    temporary = path.with_suffix(path.suffix + '.macro-tmp')
-    if temporary.is_symlink():
-        raise ValueError('UNSAFE_TARGET')
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd, temporary_name = tempfile.mkstemp(prefix='.'+path.name+'.', suffix='.macro-tmp', dir=path.parent)
+    temporary = Path(temporary_name)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as output:
             output.write(data)
@@ -200,7 +200,7 @@ def feed(events, now, synchronized, emergency=False):
     return '\n'.join(lines) + '\n'
 
 
-def read_reports(now):
+def read_reports(now, include_audit=True):
     reports = []
     for target, folder, _ in terminal_targets():
         path = folder / 'macro-news-status.json'
@@ -227,7 +227,7 @@ def read_reports(now):
             report['connectionId'] = connection_id
             audit_path = folder / 'macro-news-audit.csv'
             report['audit'] = []
-            if audit_path.is_file() and not audit_path.is_symlink() and audit_path.stat().st_size < 20_000_000:
+            if include_audit and audit_path.is_file() and not audit_path.is_symlink() and audit_path.stat().st_size < 20_000_000:
                 with audit_path.open(encoding='utf-8-sig') as source:
                     for row in deque(csv.reader(source), maxlen=20):
                         if len(row) == 13 and row[0].isdigit():
@@ -290,19 +290,31 @@ def deliver_trade_controls(controls, now):
                     continue
             elif scope != target:
                 continue
-            revision, hold = control.get('revision'), control.get('holdBreakEven')
-            if type(revision) is not int or not 0 <= revision <= 9007199254740991 or type(hold) is not bool:
+            revision, hold, paused = control.get('revision'), control.get('holdBreakEven'), control.get('autoPaused', False)
+            if type(revision) is not int or not 0 <= revision <= 9007199254740991 or type(hold) is not bool or type(paused) is not bool:
                 continue
-            request, position, ticket, expiry = 'none', '0', '0', 0
+            request, position, ticket, expiry, action, cap = 'none', '0', '0', 0, 'CLOSE_PROFIT', 0
             command = control.get('command')
             if command is not None:
+                action = command.get('action', 'CLOSE_PROFIT')
                 if (command.get('identityKey') != identity or not re.fullmatch(r'[a-f0-9-]{36}', command.get('id', ''))
-                        or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('positionId', ''))
-                        or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('ticket', ''))
+                        or action not in ('CLOSE_PROFIT', 'BUY', 'SELL')
                         or type(command.get('expiresAt')) is not int or not now.timestamp() <= command['expiresAt'] <= now.timestamp() + 60):
                     continue
-                request, position, ticket, expiry = command['id'], command['positionId'], command['ticket'], command['expiresAt']
-            content = f'1,{int(now.timestamp())},{login},{scope},{revision},{int(hold)},{request},{position},{ticket},{expiry}\n'
+                request, expiry = command['id'], command['expiresAt']
+                if action == 'CLOSE_PROFIT':
+                    if not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('positionId', '')) or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('ticket', '')):
+                        continue
+                    position, ticket = command['positionId'], command['ticket']
+                else:
+                    cap = command.get('lotCap')
+                    if type(cap) not in (int, float) or not 0 < cap <= 1000000 or (current.get('tradeControl') or {}).get('version') != 2:
+                        continue
+            version = 2 if (current.get('tradeControl') or {}).get('version') == 2 else 1
+            content = f'{version},{int(now.timestamp())},{login},{scope},{revision},{int(hold)},{request},{position},{ticket},{expiry}'
+            if version == 2:
+                content += f',{action},{cap:.8f},{int(paused)},{mode}'
+            content += '\n'
             atomic(folder / 'galaxy-trade-control.csv', content, user)
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -348,9 +360,37 @@ def maintain_owner_upgrade(now):
         print('Owner binary upgrade awaiting safe retry.', flush=True)
 
 
+def trade_control_cycle():
+    """One bounded bulk exchange; independent of official-calendar download latency."""
+    endpoint, token = os.environ.get('GALAXY_MACRO_ENDPOINT', ''), os.environ.get('GALAXY_LABS_WORKER_TOKEN', '')
+    if not endpoint or not token:
+        return False
+    now = datetime.now(UTC)
+    payload = {'action': 'trade-sync', 'asOf': iso(now), 'events': [], 'reports': read_reports(now, include_audit=False)}
+    request = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), method='POST', headers={
+        'Content-Type': 'application/json', 'x-galaxy-labs-worker': token, 'apikey': os.environ.get('SUPABASE_ANON_KEY', '')})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        if response.status != 200:
+            raise ValueError('CONTROL_UNAVAILABLE')
+        result = json.loads(response.read(131073))
+    deliver_trade_controls(result.get('controls', []), datetime.now(UTC))
+    return result.get('hot') is True
+
+
+def trade_control_loop():
+    while True:
+        started = time.monotonic()
+        try:
+            hot = trade_control_cycle()
+        except Exception:
+            hot = False  # No resend: a command's durable EA claim is the execution authority.
+        time.sleep(max(.1, (1 if hot else 3) - (time.monotonic() - started)))
+
+
 def main():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     store = Store(ROOT / 'calendar.sqlite3')
+    threading.Thread(target=trade_control_loop, name='galaxy-trade-control', daemon=True).start()
     next_sync = next_publish = next_ntp = 0
     synchronized = False
     while True:

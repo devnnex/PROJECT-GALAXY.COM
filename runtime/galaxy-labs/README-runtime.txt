@@ -16,6 +16,13 @@ strategy file is not modified. Opt-in holds BE until +20 USD, then trails at5 US
 Authenticated position-close commands are owner-only, exact-position, profit-only
 and expire in30 seconds. Their local durable claim prevents automatic replay.
 
+Trade control v2 adds owner-only BUY/SELL (10-second expiry), explicit automation
+pause, a separate manual magic, and durable send-intent reconciliation. Manual
+exposure suspends automatic entries until flat; an explicit pause stays in place.
+Manual entries reuse private lot sizing, broker checks, initial stop and managed
+BE/trailing. Compile with ManualTrade.mqh as well. No market order is sent merely
+by installing the update; only an authenticated owner action can queue a command.
+
 Real USD policy v2: required equity is 1.10 times broker-calculated loss to the
 stop, rounded up to account money precision. USD10 estimated loss implies USD11;
 USD20 implies USD22, conditional on native margin and OrderCheck acceptance.

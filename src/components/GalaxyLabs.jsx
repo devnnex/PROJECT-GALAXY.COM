@@ -148,8 +148,9 @@ export function LabsAccountPanel({ state, loading, stale, busy, onConnect, onAct
 }
 
 export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, now = Date.now() }) {
+  const [tradeMode,setTradeMode]=useState('');
   const connection = state.connection;
-  const presentation = stale ? { key: 'reconnecting', label: 'Actualizando tu conexión', detail: 'No pudimos verificar el estado actual. Conservamos tu conexión mientras recuperamos la información.', tone: 'pending' } : labsConnectionState(state, now);
+  const presentation = stale ? { key: 'reconnecting', label: 'Actualizando tu conexión', detail: 'No pudimos verificar el estado actual. Conservamos tu conexión mientras recuperamos la información.', tone: 'pending' } : tradePresentation(labsConnectionState(state, now),tradeMode);
   const real = connection.accountType === 'real', expired = labsRemainingSeconds(connection, now) === 0;
   const verified = !stale && state.workerOnline && ['active', 'paused'].includes(presentation.key);
   const pending = ['pending', 'provisioning', 'disconnecting', 'pausing', 'reconnecting', 'expiry-pending'].includes(presentation.key);
@@ -176,7 +177,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     <LabsCountdown connection={connection} now={now} stale={stale} />
     {real && <details className="gl-settings-disclosure"><summary><ShieldCheck size={16} />Reglas de riesgo de tu cuenta real</summary><LabsRealRiskRules connection={connection} fresh={!stale && state.workerOnline && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000} /></details>}
     {(connection.lastHeartbeatAt || connection.lotSizeSupported === true) && <details className="gl-settings-disclosure" open={connection.messageCode === 'LOT_SIZE_INVALID' || undefined}><summary><Cog size={16} />Configurar lotaje del bot</summary><LabsLotSize connection={connection} enabled={connection.desiredState !== 'disconnected' && (verified || !stale && state.workerOnline && connection.messageCode === 'LOT_SIZE_INVALID' && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000)} busy={busy} onSubmit={(payload) => onAction('setLotSize', payload)} /></details>}
-    <TradeManagement scope={connection.id} admin={state.canAdmin===true}/>
+    <TradeManagement scope={connection.id} admin={state.canAdmin===true} onMode={setTradeMode}/>
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
     <LabsCredentialCorrection connection={connection} busy={busy} stale={stale} onSubmit={(payload) => onAction('updateCredentials', payload)} />
@@ -203,17 +204,23 @@ function DisconnectConfirmation({ connection, busy, onCancel, onConfirm }) {
   return <div className="gl-confirm-overlay"><section className="gl-confirm-dialog" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="gl-disconnect-title" aria-describedby="gl-disconnect-detail"><Unplug size={28} /><h2 id="gl-disconnect-title">¿Desconectar la cuenta {connection.login}?</h2><p id="gl-disconnect-detail">Solicitaremos detener nuevas entradas; el cambio requiere confirmación del servidor. Si hay posiciones abiertas, el bot mantendrá su protección hasta que se cierren. El cupo se libera al finalizar; desconectar no cierra operaciones inmediatamente.</p><div><button className="gl-secondary-action" disabled={busy} onClick={onCancel}>Conservar conexión</button><button className="gl-primary-action" disabled={busy} onClick={onConfirm}>{busy ? 'Solicitando…' : 'Solicitar desconexión'}</button></div></section></div>;
 }
 
+function tradePresentation(base,mode){
+  if(base?.key!=='active')return base;
+  const changed={PAUSED:['Bot pausado','La pausa de Elkin se mantiene hasta reanudar.'],MANUAL:['Manual · automático en pausa','La gestión automática espera a que termine la operación manual.'],VERIFYING:['Verificando operación','Se está verificando el estado antes de permitir más entradas.'],ACCOUNT_PAUSED:['Entradas pausadas','La cuenta conserva su pausa y la gestión de posiciones.']}[mode];
+  return changed?{...base,label:changed[0],detail:changed[1],tone:mode==='VERIFYING'?'pending':'paused'}:base;
+}
 function AdminAccount({ connection, state, now, busy, stale, onDisconnect, onSetExpiry, compactIdentity = false }) {
+  const [tradeMode,setTradeMode]=useState('');
   const [minutes, setMinutes] = useState('60');
   const expiryInput = `gl-expiry-${connection.id}-${useId().replace(/:/g, '')}`;
-  const presentation = stale ? { label: 'Estado sin verificar', tone: 'pending' } : labsConnectionState({ ...state, connection }, now);
+  const presentation = stale ? { label: 'Estado sin verificar', tone: 'pending' } : tradePresentation(labsConnectionState({ ...state, connection }, now),tradeMode);
   const duration = Number(minutes), valid = Number.isInteger(duration) && duration >= 1 && duration <= 43200;
   const real = connection.accountType === 'real';
   return <article className={`gl-admin-account tone-${presentation.tone}`}>
     {!compactIdentity && <><div className="gl-admin-account-head"><div className="gl-admin-avatar" aria-hidden="true">{String(connection.username || connection.name || connection.email || '?').slice(0, 1).toUpperCase()}</div><div className="gl-admin-identity"><strong>{connection.username || connection.name || 'Miembro Galaxy'}</strong><span>{connection.email || 'Sin correo disponible'}</span></div><span className={`gl-mode-badge ${real ? 'real' : ''}`}>{real ? 'REAL' : 'DEMO'}</span></div>
     <div className="gl-admin-account-details"><div><small>Cuenta MT5</small><strong>{connection.login}</strong><span>{real ? 'DerivSVG-Server' : 'Deriv-Demo'} · XAUUSD / M5</span></div><span className={`gl-state-pill ${presentation.tone}`}><i />{presentation.label}</span></div></>}
     <LabsCountdown connection={connection} now={now} stale={stale} />
-    <TradeManagement scope={connection.id} admin/>
+    <TradeManagement scope={connection.id} admin onMode={setTradeMode}/>
     {connection.expiresAt && !stale && ['pending', 'provisioning', 'reconnecting'].includes(presentation.key) && labsRemainingSeconds(connection, now) > 0 && <p className="gl-admin-expiry-note">Tiempo guardado; esperando confirmación del controlador.</p>}
     {labsRemainingSeconds(connection, now) === 0 && <p className="gl-admin-expiry-note">{presentation.key === 'paused' ? 'Pausa confirmada por el servidor.' : 'Pausa pendiente de confirmación del servidor.'} La gestión del stop y del trailing continúa.</p>}
     <div className="gl-admin-card-controls"><details className="gl-admin-time-editor"><summary><Clock3 size={14} /><span>Gestionar tiempo</span><span className="gl-admin-expand" aria-hidden="true">+</span></summary><div className="gl-admin-time-content"><form className="gl-admin-duration" onSubmit={(event) => { event.preventDefault(); if (valid && !stale && !busy) onSetExpiry(connection.id, duration * 60); }}><label htmlFor={expiryInput}>Asignar tiempo desde ahora <small>Minutos · máximo 30 días</small></label><div><input id={expiryInput} type="number" min="1" max="43200" step="1" required value={minutes} onChange={(event) => setMinutes(event.target.value)} disabled={busy || stale} /><button className="gl-secondary-action" type="submit" disabled={busy || stale || !valid}>Aplicar tiempo</button></div></form><button className="gl-admin-clear-time" type="button" disabled={busy || stale || !connection.expiresAt} onClick={() => onSetExpiry(connection.id, null)}>Quitar límite de tiempo</button><p className="gl-admin-time-note">Cambiar el tiempo no reanuda las entradas de una cuenta pausada.</p></div></details><button className="gl-admin-disconnect" type="button" disabled={busy || stale || connection.desiredState === 'disconnected'} aria-label={`Desconectar ${connection.login}`} onClick={() => onDisconnect(connection)}><Unplug size={13} /><span>Desconectar</span></button></div>

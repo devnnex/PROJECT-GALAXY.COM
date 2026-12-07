@@ -23,24 +23,27 @@
     active = true; document.documentElement.classList.add('pwa-launching');
     const video = overlay.querySelector('video'), motion = overlay.querySelector('.pwa-motion'), status = overlay.querySelector('.pwa-status');
     const previous = document.activeElement;
-    let mode = 'loading', finished = false, closing = false, loadTimer, motionTimer, endTimer, compatible = false;
+    const startedAt = Date.now();
+    let mode = 'loading', finished = false, closing = false, loadTimer, motionTimer, endTimer, watchdog, compatible = false;
     const setMode = value => { mode = value; overlay.setAttribute('data-mode', value); };
     setMode('loading');
     const complete = () => { if (finished) return; finished = true; clearTimeout(loadTimer); clearTimeout(motionTimer); clearTimeout(endTimer); status.textContent = 'Preparando tu espacio'; release(); };
     const slowTimer = setTimeout(() => { if (finished && !ready) status.textContent = 'Conectando con tu espacio. Un momento más…'; }, 15000);
-    release = () => {
+    release = (force = false) => {
       // A fast backend cannot shorten the video or the automatically animated vector rendition.
-      if (!ready || !finished || closing) return;
-      closing = true; clearTimeout(slowTimer); overlay.classList.add('is-leaving');
+      if ((!ready && !force) || !finished || closing) return;
+      closing = true; [slowTimer,watchdog,loadTimer,motionTimer,endTimer].forEach(clearTimeout); overlay.classList.add('is-leaving');
       setTimeout(() => { video.pause(); overlay.remove(); document.documentElement.classList.remove('pwa-launching'); active = false; if (previous?.isConnected) previous.focus({ preventScroll: true }); }, 350);
     };
+    // Media events and a backend response are never allowed to lock navigation indefinitely.
+    watchdog = setTimeout(() => { complete(); release(true); }, 20000);
     const inlineMotion = () => {
       if (finished || closing || mode === 'inline') return;
-      clearTimeout(motionTimer); setMode('inline'); endTimer = setTimeout(complete, duration);
+      clearTimeout(motionTimer); clearTimeout(endTimer); setMode('inline'); endTimer = setTimeout(complete, duration);
     };
     const vectorMotion = () => {
       if (finished || closing || ['vector', 'vector-loading', 'inline'].includes(mode)) return;
-      setMode('vector-loading'); video.pause(); clearTimeout(loadTimer);
+      setMode('vector-loading'); video.pause(); clearTimeout(loadTimer);clearTimeout(endTimer);endTimer=undefined;
       motion.addEventListener('load', () => { if (mode !== 'vector-loading') return; clearTimeout(motionTimer); setMode('vector'); endTimer = setTimeout(complete, duration); }, { once: true });
       motion.addEventListener('error', inlineMotion, { once: true });
       motion.src = asset('galaxy-launch-motion.svg');
@@ -56,7 +59,7 @@
         try { setMuted(true); await video.play(); } catch { vectorMotion(); }
       }
     };
-    resume = () => { if (!finished && mode === 'video' && video.paused && !video.ended) play(); };
+    resume = () => { if (Date.now()-startedAt >= 20000) { complete();release(true);return; } if (!finished && mode === 'video' && video.paused && !video.ended) play(); };
     const loadVideo = file => {
       if (finished || closing || ['vector', 'vector-loading', 'inline'].includes(mode)) return;
       setMode('loading'); clearTimeout(loadTimer); loadTimer = setTimeout(vectorMotion, 4000);
@@ -66,6 +69,7 @@
     video.addEventListener('playing', () => {
       if (finished || closing || ['vector', 'vector-loading', 'inline'].includes(mode)) { video.pause(); return; }
       clearTimeout(loadTimer); setMode('video');
+      if (!endTimer) endTimer = setTimeout(complete, duration + 1200);
     });
     video.addEventListener('waiting', () => { clearTimeout(loadTimer); loadTimer = setTimeout(vectorMotion, 4000); });
     video.addEventListener('ended', () => { if (mode === 'video') complete(); }, { once: true });

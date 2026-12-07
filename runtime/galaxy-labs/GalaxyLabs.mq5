@@ -4,6 +4,8 @@ bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double st
 bool NewsTraditionalAllowed();
 double GalaxyStopPrice(bool buy,double entry,double close,double advance);
 string GalaxyTradeSnapshot();
+bool GalaxyManagedStopPosition();
+double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap);
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -35,6 +37,15 @@ bool labsLotSizeValid=true;
 bool LabsUsesRealUsdPolicy()
 {
    return LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY));
+}
+double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap)
+{
+   double previous=LabsRequestedLot;LabsRequestedLot=MathMin(cap,galaxyConfiguredLot);
+   double lot=ElegirLote(type,price,stop);LabsRequestedLot=previous;return lot;
+}
+bool LabsManualAllowed()
+{
+   return labsInitialized && LabsIdentity() && LabsPermissions() && TimeGMT()<labsValidUntil;
 }
 
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
@@ -394,7 +405,7 @@ int OnInit()
 {
    if(LabsExpectedLogin<=0 || (LabsAccountMode!=ACCOUNT_TRADE_MODE_DEMO && LabsAccountMode!=ACCOUNT_TRADE_MODE_REAL) ||
       _Symbol!="XAUUSD" || _Period!=PERIOD_M5) return INIT_PARAMETERS_INCORRECT;
-   if(!EventSetTimer(1)) return INIT_FAILED;
+   if(!EventSetMillisecondTimer(250)) return INIT_FAILED;
    LabsReadControl();
    LabsInitialize();
    if(labsInitialized) LabsAnalytics();
@@ -404,9 +415,11 @@ int OnInit()
 
 void OnTimer()
 {
+   if(labsInitialized && LabsIdentity()) GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());
+   static datetime last=0;if(last==TimeGMT())return;last=TimeGMT();
    LabsReadControl();
    LabsInitialize();
-   if(labsInitialized && LabsIdentity()) { GalaxyTradePulse();NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled()); }
+   if(labsInitialized && LabsIdentity()) { GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed()); }
    if(!LabsEntryEnabled()) labsWasEnabled=false;
    if(labsInitialized && (TimeGMT()-labsAnalyticsLast>=30 || labsAnalyticsVersion!=labsCommandVersion)) LabsAnalytics();
    LabsHeartbeat();
@@ -415,9 +428,9 @@ void OnTimer()
 void OnTick()
 {
    if(!labsInitialized || !LabsIdentity()) return;
-   GalaxyTradePulse();
+   GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());
    NewsManageOnTick();
-   NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled());
+   NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed());
    bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed() && GalaxyTradeEntryAllowed();
    if(enabled && !labsWasEnabled) ultimaBarra=0;
    labsWasEnabled=enabled;

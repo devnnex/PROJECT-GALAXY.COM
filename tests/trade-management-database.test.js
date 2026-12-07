@@ -16,15 +16,66 @@ beforeAll(async()=>{
  insert into profiles(id,status) select id,'ACTIVE' from auth.users;
  create function require_registered_member() returns uuid language plpgsql as $$begin if not exists(select 1 from profiles where id=auth.uid() and status='ACTIVE' and not is_guest) then raise exception 'ACCESS_DENIED';end if;return auth.uid();end;$$;
  create function is_galaxy_labs_admin() returns boolean language sql security definer as $$select exists(select 1 from auth.users u join profiles p on p.id=u.id where u.id=auth.uid() and lower(u.email)='elkin56ty@gmail.com' and p.status='ACTIVE' and not p.is_guest)$$;
- create table galaxy_labs_connections(id uuid,user_id uuid,slot int,status text);`);
+ create table galaxy_labs_connections(id uuid,user_id uuid,slot int,status text,expires_at timestamptz,desired_state text default 'active',version bigint default 1,lease_token uuid,lease_until timestamptz,message_code text,updated_at timestamptz);`);
  for(const file of ['20261206020000_macro_news.sql','20261206050000_trade_management.sql'])await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
  await db.exec(readFileSync(new URL('../supabase/migrations/20261206050000_trade_management.sql',import.meta.url),'utf8'));
+ const manual=readFileSync(new URL('../supabase/migrations/20261207010000_manual_trade_controls.sql',import.meta.url),'utf8');await db.exec(manual);await db.exec(manual);
 },30000);
 afterAll(()=>db?.close());
 beforeEach(async()=>{
  await db.exec('reset role;delete from galaxy_trade_close_requests;delete from galaxy_trade_preferences;delete from macro_news_runtime;delete from galaxy_labs_connections;');
- await q("insert into galaxy_labs_connections values($1,$2,1,'active')",[connection,member]);
+ await q("insert into galaxy_labs_connections(id,user_id,slot,status) values($1,$2,1,'active')",[connection,member]);
+ await db.exec('update galaxy_trade_control_runtime set worker_seen_at=null,hot_until=null');
  await q("insert into macro_news_runtime values('slot-1',$1,clock_timestamp(),$2)",[connection,proof()]);await who(member);
+});
+
+const requestId='00000000-0000-4000-8000-000000000010';
+const nativeV2=()=>({identityKey:key,tradeControl:{...proof().tradeControl,version:2,ready:true,position:null,autoPaused:false,accountEnabled:true,manualExposure:false,uncertain:false,exposure:false,automationState:'AUTO',canBuy:true,canSell:true,requestedLot:.01,stopDistanceUSD:10,lastVolume:0,lastTicket:'0'}});
+const readyV2=async()=>{await q('update macro_news_runtime set payload=$1,as_of=clock_timestamp()',[nativeV2()]);await who(admin);await value('select touch_galaxy_trade_control_worker()');};
+const entry=(side='BUY',id=requestId)=>value('select request_galaxy_manual_entry($1,$2,$3,$4)',[connection,side,key,id]);
+it('restricts manual entries and automation pause to the verified Elkin identity',async()=>{
+ await readyV2();await who(member);await expect(entry()).rejects.toThrow('ACCESS_DENIED');
+ await expect(value('select set_galaxy_automation_pause($1,true)',[connection])).rejects.toThrow('ACCESS_DENIED');
+ expect(await snapshot()).toMatchObject({canOperate:false});
+});
+it('queues one flat-account entry with inherited volume and makes retries with the same ID idempotent',async()=>{
+ await readyV2();const saved=await entry();expect(saved.command).toMatchObject({id:requestId,status:'PENDING',action:'BUY'});
+ await entry();expect(await value('select count(*)::int from galaxy_trade_close_requests')).toBe(1);
+ await expect(entry('SELL')).rejects.toThrow('INVALID_REQUEST');
+ await expect(entry('BUY',other)).rejects.toThrow('CLOSE_PENDING');
+ const jobs=await value('select get_galaxy_trade_control_jobs()');expect(jobs[0].command).toMatchObject({id:requestId,action:'BUY',lotCap:.01});
+ expect(jobs[0].command.expiresAt).toBeLessThanOrEqual(Math.floor(Date.now()/1000)+10);
+});
+it('preserves user break-even settings and distinguishes explicit pause from a temporary manual hold',async()=>{
+ await readyV2();await who(member);await value('select set_galaxy_trade_preference($1,true)',[connection]);await who(admin);
+ const paused=await value('select set_galaxy_automation_pause($1,true)',[connection]);expect(paused).toMatchObject({holdBreakEven:true,autoPaused:true,revision:2});
+ expect(await value('select set_galaxy_automation_pause($1,false)',[connection])).toMatchObject({holdBreakEven:true,autoPaused:false,revision:3});
+});
+it('blocks overlapping, uncertain, stale, expired, disabled or direction-disallowed manual entries',async()=>{
+ for(const [changes,error] of [[{exposure:true},'EXPOSURE_EXISTS'],[{uncertain:true},'EXPOSURE_EXISTS'],[{accountEnabled:false},'TRADING_UNAVAILABLE'],[{canBuy:false},'TRADING_UNAVAILABLE']]){
+  await readyV2();const data=nativeV2();Object.assign(data.tradeControl,changes);await q('update macro_news_runtime set payload=$1',[data]);await expect(entry()).rejects.toThrow(error);
+ }
+ await readyV2();await db.exec("update galaxy_labs_connections set expires_at=clock_timestamp()-interval '1 second'");await expect(entry()).rejects.toThrow('ACCOUNT_EXPIRED');
+ await db.exec("update galaxy_labs_connections set expires_at=null,desired_state='disconnected'");await expect(entry()).rejects.toThrow('TRADING_UNAVAILABLE');
+ await db.exec("update galaxy_labs_connections set desired_state='active';update galaxy_trade_control_runtime set worker_seen_at=clock_timestamp()-interval '4 seconds'");await expect(entry()).rejects.toThrow('WORKER_OFFLINE');
+});
+it('persists verified entry receipts and allows a profitable manual position to be closed by Elkin',async()=>{
+ await readyV2();await entry();const data=nativeV2();Object.assign(data.tradeControl,{lastRequest:requestId,lastResult:'OPENED',lastVolume:.01,lastTicket:'5001',exposure:true,manualExposure:true,automationState:'MANUAL',position:{...proof().tradeControl.position,kind:'manual'}});
+ await q('update macro_news_runtime set payload=$1',[data]);await value('select get_galaxy_trade_control_jobs()');
+ expect((await snapshot()).command).toMatchObject({status:'OPENED',volume:.01,ticket:'5001'});
+ await expect(entry('SELL',other)).rejects.toThrow('EXPOSURE_EXISTS');
+ expect((await close()).command).toMatchObject({status:'PENDING',action:'CLOSE_PROFIT'});
+});
+it('does not expose another account through a bulk status request',async()=>{
+ await readyV2();expect(await value('select get_galaxy_trade_controls($1::text[])',[[connection]])).toMatchObject({snapshots:[{scope:connection,canOperate:true}]});
+ await who(other);await expect(value('select get_galaxy_trade_controls($1::text[])',[[connection]])).rejects.toThrow('CONNECTION_NOT_FOUND');
+});
+it('requires explicit activation to lift an account pause and never activates expired accounts',async()=>{
+ await readyV2();await db.exec("update galaxy_labs_connections set desired_state='paused'");
+ await value('select set_galaxy_automation_pause($1,false)',[connection]);
+ expect((await q('select desired_state,version from galaxy_labs_connections')).rows[0]).toMatchObject({desired_state:'active',version:2});
+ await db.exec("update galaxy_labs_connections set desired_state='paused',expires_at=clock_timestamp()-interval '1 second'");
+ await expect(value('select set_galaxy_automation_pause($1,false)',[connection])).rejects.toThrow('ACCOUNT_EXPIRED');
 });
 it('isolates member preferences and rejects owner-terminal access and forged admin close',async()=>{
  expect(await snapshot()).toMatchObject({canConfigure:true,canClose:false,holdBreakEven:false});

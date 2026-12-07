@@ -24,4 +24,14 @@ foreach($pair in @(@(1.0,1.0,$true),@(0.0,1.0,$false),@(-1.0,1.0,$false),@(1.0,0
  if([GalaxyTradeStops]::GalaxyCloseProfitAllowed($pair[0],$pair[1]) -ne $pair[2]){throw 'Profit-only gate mismatch'}
  $cases++
 }
-Write-Output "Trade control: $cases actual-function buy/sell BE, +20 threshold, trailing and profit-only cases passed."
+if(-not [GalaxyTradeStops]::GalaxyAutomaticGate($true,$true,$false,$false,$false,$false)){throw 'Flat account should allow automatic entries'};$cases++
+foreach($index in @(0,1,2,3,4,5)){
+ $flags=@($true,$true,$false,$false,$false,$false);$flags[$index]=-not $flags[$index]
+ if([GalaxyTradeStops]::GalaxyAutomaticGate($flags[0],$flags[1],$flags[2],$flags[3],$flags[4],$flags[5])){throw 'Automatic/manual exclusion failed'};$cases++
+}
+if(-not [GalaxyTradeStops]::GalaxyManualEntryGate($true,$true,$false,$false,$true,$true,$true)){throw 'Flat manual account should be eligible even with automatic paused'};$cases++
+foreach($index in @(0,1,2,3,4,5,6)){
+ $flags=@($true,$true,$false,$false,$true,$true,$true);$flags[$index]=-not $flags[$index]
+ if([GalaxyTradeStops]::GalaxyManualEntryGate($flags[0],$flags[1],$flags[2],$flags[3],$flags[4],$flags[5],$flags[6])){throw 'Manual admission gate failed'};$cases++
+}
+Write-Output "Trade control: $cases actual-function buy/sell BE, trailing, profit-only and manual/automatic exclusion cases passed."

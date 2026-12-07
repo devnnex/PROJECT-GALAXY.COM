@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { CONFIG } from './config';
 import { api } from './services/api';
+import { boundedBootstrap } from './services/app-bootstrap';
 import { onOnlineUsersChange } from './services/supabase';
 import { createPushEnrollment } from './services/push-enrollment';
 import { setPwaMeetingState } from './services/pwa-updates';
@@ -514,11 +515,18 @@ export default function App() {
   const [view, setView] = useState(sharedIntent || telegramIntent || new URLSearchParams(location.hash.slice(1)).has('registration') ? 'auth' : 'landing'); const [user, setUser] = useState(null); const [ready, setReady] = useState(false); const [sessionError, setSessionError] = useState('');
   useEffect(() => { if (ready) { window.__GALAXY_APP_READY__ = true; window.dispatchEvent(new Event('galaxy:app-ready')); } }, [ready]);
   useEffect(() => {
-    api.me().then(async (found) => {
+    let active = true;
+    boundedBootstrap(async () => {
+      const found = await api.me();
+      if (!active) return null;
+      if (found && new URLSearchParams(location.hash.slice(1)).has('registration')) { await api.logout(); return null; }
+      return found;
+    }).then((found) => {
+      if (!active) return;
       if (!found) return;
-      if (new URLSearchParams(location.hash.slice(1)).has('registration')) { await api.logout(); setView('auth'); return; }
       setUser(found); setView('app');
-    }).catch((error) => { setSessionError(error.message); setView('auth'); }).finally(() => setReady(true));
+    }).catch((error) => { if (active) { setSessionError(error.message); setView('auth'); } }).finally(() => { if (active) setReady(true); });
+    return () => { active = false; };
   }, [sharedIntent]);
   useEffect(() => {
     if (!user) return undefined;

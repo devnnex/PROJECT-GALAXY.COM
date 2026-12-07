@@ -3,6 +3,8 @@ bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 double GalaxyStopPrice(bool buy,double entry,double close,double advance);
 string GalaxyTradeSnapshot();
+bool GalaxyManagedStopPosition();
+double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap);
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -16,6 +18,11 @@ bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
 #include "TradeControl.mqh"
 bool newsTraditionalWasAllowed=false;
+double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap)
+{
+   double previous=OwnerRequestedLot;OwnerRequestedLot=MathMin(cap,galaxyConfiguredLot);
+   double lot=ElegirLote(type,price,stop);OwnerRequestedLot=previous;return lot;
+}
 
 bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
@@ -45,20 +52,20 @@ int OnInit()
    OwnerRequestedLot=LoteDeseado;
    int result=GalaxyOriginalOnInit();
    if(result!=INIT_SUCCEEDED) return result;
-   if(!EventSetTimer(1)) return INIT_FAILED;
-   NewsPulse(magicEA,LoteDeseado,true);
+   if(!EventSetMillisecondTimer(250)) return INIT_FAILED;
+   GalaxyTradePulse(LoteDeseado,true,true);NewsPulse(magicEA,LoteDeseado,GalaxyAutomaticAllowed());
    return INIT_SUCCEEDED;
 }
-void OnTimer() { GalaxyTradePulse();NewsPulse(magicEA,LoteDeseado,true); }
+void OnTimer() { GalaxyTradePulse(LoteDeseado,true,true);NewsPulse(magicEA,LoteDeseado,GalaxyAutomaticAllowed()); }
 void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeRequest &request,const MqlTradeResult &result)
 {
    if(transaction.symbol==_Symbol) NewsOnTradeTransaction(transaction);
 }
 void OnTick()
 {
-   GalaxyTradePulse();
+   GalaxyTradePulse(LoteDeseado,true,true);
    NewsManageOnTick();
-   NewsPulse(magicEA,LoteDeseado,true);
+   NewsPulse(magicEA,LoteDeseado,GalaxyAutomaticAllowed());
    bool allowed=NewsTraditionalAllowed() && GalaxyTradeEntryAllowed();
    if(allowed && !newsTraditionalWasAllowed) ultimaBarra=0;
    newsTraditionalWasAllowed=allowed;

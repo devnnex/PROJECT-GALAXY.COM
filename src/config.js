@@ -1,3 +1,6 @@
+// Connection modules may live in an earlier-loaded shared chunk. Load their
+// public configuration as a dependency, never as an entry-script side effect.
+import './runtime-config.js';
 const runtime = globalThis.GALAXY_RUNTIME_CONFIG || {};
 
 export const CONFIG = Object.freeze({

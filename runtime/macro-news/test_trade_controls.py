@@ -54,6 +54,30 @@ class TradeControlDeliveryTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(self.deliver([{**self.control, 'command': {**command, **changes}}]), [])
 
+    def test_delivers_v2_manual_entries_with_exact_volume_mode_and_pause(self):
+        self.status.write_text(json.dumps({'mode':0,'login':'1234567','tradeControl':{'version':2}}))
+        command=dict(id=self.scope,identityKey=self.identity,action='BUY',lotCap=.01,expiresAt=int(self.now.timestamp())+9)
+        calls=self.deliver([{**self.control,'autoPaused':True,'command':command}])
+        self.assertEqual(len(calls),1);self.assertIn(',BUY,0.01000000,1,0',calls[0].args[1]);self.assertTrue(calls[0].args[1].startswith('2,'))
+        for cap in (True,0,-.01,float('nan'),'0.01'):
+            self.assertEqual(self.deliver([{**self.control,'command':{**command,'lotCap':cap}}]),[])
+
+    def test_atomic_updates_from_multiple_channels_never_mix_contents(self):
+        from concurrent.futures import ThreadPoolExecutor
+        path=self.folder/'control.csv'
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda value:service.atomic(path,value),['a'*8192,'b'*8192]))
+        self.assertIn(path.read_text(),['a'*8192,'b'*8192]);self.assertEqual(list(self.folder.glob('*.macro-tmp')),[])
+
+    def test_fast_cycle_is_independent_of_calendar_download_and_uses_bounded_authenticated_exchange(self):
+        import io
+        response=io.BytesIO(json.dumps({'controls':[],'hot':True}).encode());response.status=200
+        with patch.dict(service.os.environ,{'GALAXY_MACRO_ENDPOINT':'https://fixture.invalid','GALAXY_LABS_WORKER_TOKEN':'fixture-token'}), \
+             patch.object(service,'read_reports',return_value=[]) as reports,patch.object(service.urllib.request,'urlopen',return_value=response) as call:
+            self.assertTrue(service.trade_control_cycle())
+            payload=json.loads(call.call_args.args[0].data);self.assertEqual(payload['action'],'trade-sync');self.assertEqual(payload['events'],[])
+            self.assertEqual(call.call_args.kwargs['timeout'],5);self.assertEqual(reports.call_args.kwargs,{'include_audit':False})
+
 
 class OwnerUpgradeTests(unittest.TestCase):
     def setUp(self):

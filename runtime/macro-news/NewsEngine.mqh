@@ -115,7 +115,7 @@ bool NewsFamilyEnabled(string family)
 bool NewsOwnPosition(ulong originalMagic)
 {
    if(PositionGetString(POSITION_SYMBOL)!=_Symbol) return false;
-   return (ulong)PositionGetInteger(POSITION_MAGIC)==originalMagic;
+   return (ulong)PositionGetInteger(POSITION_MAGIC)==originalMagic || (originalMagic==magicEA && GalaxyManagedStopPosition());
 }
 
 bool NewsNet(double &net)
