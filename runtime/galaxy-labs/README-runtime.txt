@@ -8,12 +8,15 @@ prepare-build.mjs derives DevnexOriginal.mqh privately from the owner's
 XAUUSD_Ruptura_Rangos_M1_M5.mq5. It preserves original inputs, adapts the
 requested lot references, and routes the single risk acceptance call through
 the wrapper. Keep that dependency and generated EX5 files outside the public
-repository. Compile GalaxyLabs.mq5 with RealRiskPolicy.mqh and the standard
+repository. Compile GalaxyLabs.mq5 with RealRiskPolicy.mqh, RealRiskBroker.mqh and the standard
 MQL5 Include directory. The original strategy file is not modified.
 
-Real USD policy: at least USD40 equity before each new entry and at most USD10
-estimated loss to the stop, using broker account money precision. Original
-margin, volume, spread, signal, SL, trailing and one-position guards remain.
+Real USD policy v2: required equity is 1.10 times broker-calculated loss to the
+stop, rounded up to account money precision. USD10 estimated loss implies USD11;
+USD20 implies USD22, conditional on native margin and OrderCheck acceptance.
+The fixed USD40 floor, USD10 money ceiling and 50% margin reserve do not apply
+to real/USD. Sizing reduces from the requested cap to the broker's valid minimum.
+Volume, spread, signal, SL, trailing and one-position guards remain.
 Demo and non-USD real accounts use the original risk function. The estimated
 stop budget does not cap slippage, gaps or transaction costs. No order is forced.
 

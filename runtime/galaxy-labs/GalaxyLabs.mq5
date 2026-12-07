@@ -10,6 +10,7 @@ bool NewsTraditionalAllowed();
 #undef OnTick
 #undef OnDeinit
 #include "RealRiskPolicy.mqh"
+#include "RealRiskBroker.mqh"
 bool NewsOriginalRisk(double lots,double price,double stop);
 bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
@@ -36,18 +37,13 @@ bool LabsUsesRealUsdPolicy()
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
    if(!LabsUsesRealUsdPolicy()) return LoteAceptable(type,lots,price,stop);
-   double margin=0.0,resultAtStop=0.0;
-   if(!OrderCalcMargin(type,_Symbol,lots,price,margin) ||
-      !OrderCalcProfit(type,_Symbol,lots,price,stop,resultAtStop)) return false;
-   if(!MathIsValidNumber(margin) || !MathIsValidNumber(resultAtStop)) return false;
-   return LabsRealUsdRiskAllowed(AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_MARGIN_FREE),
-      margin,MathMax(0.0,-resultAtStop),(int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS),MargenLibreMaxPct);
+   return RealUsdBrokerLotAllowed(type,_Symbol,lots,price,stop,magicEA,(ulong)MathRound(DesviacionMaximaUSD/_Point));
 }
 
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
    // Recheck the chosen volume after the search, immediately before order submission.
-   return NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop));
+   return NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
 }
 
 bool NewsOriginalRisk(double lots,double price,double stop)
@@ -57,8 +53,7 @@ bool NewsOriginalRisk(double lots,double price,double stop)
 bool NewsOriginalMargin(double margin)
 {
    double available=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-   return (!LabsUsesRealUsdPolicy() || AccountInfoDouble(ACCOUNT_EQUITY)>=40.0) &&
-      MathIsValidNumber(margin) && MathIsValidNumber(available) && margin>=0 && available>0 &&
+   return MathIsValidNumber(margin) && MathIsValidNumber(available) && margin>=0 && available>0 &&
       MargenLibreMaxPct>0 && MargenLibreMaxPct<=100 && margin<=available*MargenLibreMaxPct/100.0;
 }
 
@@ -350,6 +345,8 @@ bool LabsAnalytics()
 
 void LabsHeartbeat()
 {
+   double referenceCapital=0,referenceLot=0;
+   bool capitalReady=!LabsUsesRealUsdPolicy() || RealUsdMinimumEvidence(_Symbol,StopInicialPips*TamanoPipOro,referenceCapital,referenceLot);
    string text="{\"login\":\""+IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"\""+
       ",\"server\":\""+LabsJson(AccountInfoString(ACCOUNT_SERVER))+"\",\"mode\":"+
       IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE))+
@@ -367,9 +364,12 @@ void LabsHeartbeat()
       ",\"volumeMin\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),8)+
       ",\"volumeMax\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),8)+
       ",\"volumeStep\":"+DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8)+
-      ",\"riskPolicyVersion\":1,\"realUsdRiskPolicy\":"+LabsBool(LabsUsesRealUsdPolicy())+
+      ",\"riskPolicyVersion\":2,\"realUsdRiskPolicy\":"+LabsBool(LabsUsesRealUsdPolicy())+
       ",\"accountCurrency\":\""+LabsJson(AccountInfoString(ACCOUNT_CURRENCY))+"\""+
-      ",\"realCapitalReady\":"+LabsBool(!LabsUsesRealUsdPolicy() || AccountInfoDouble(ACCOUNT_EQUITY)>=40.0)+
+      ",\"realCapitalReady\":"+LabsBool(capitalReady)+
+      ",\"realMinimumCapital\":"+(referenceCapital>0?DoubleToString(referenceCapital,8):"null")+
+      ",\"realReferenceLot\":"+(referenceLot>0?DoubleToString(referenceLot,8):"null")+
+      ",\"realReferenceMoveUSD\":"+(StopInicialPips*TamanoPipOro>0?DoubleToString(StopInicialPips*TamanoPipOro,8):"null")+
       ",\"positions\":"+IntegerToString(PositionsTotal())+
       ",\"orders\":"+IntegerToString(OrdersTotal())+"}";
    int file=FileOpen("galaxy-labs-heartbeat.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);

@@ -84,10 +84,16 @@ export function validateWorkerInput(input){
    Object.assign(heartbeat,{lotControlVersion:1,lotSize:source.lotSize,lotSizeValid:source.lotSizeValid,volumeMin:source.volumeMin,volumeMax:source.volumeMax,volumeStep:source.volumeStep});
   }
   if(source.riskPolicyVersion!==undefined){
-   if(source.riskPolicyVersion!==1||typeof source.realUsdRiskPolicy!=='boolean'||typeof source.realCapitalReady!=='boolean'
+   if(![1,2].includes(source.riskPolicyVersion)||typeof source.realUsdRiskPolicy!=='boolean'||typeof source.realCapitalReady!=='boolean'
     ||typeof source.accountCurrency!=='string'||!(/^[A-Z][A-Z0-9]{2,7}$/.test(source.accountCurrency)||source.accountCurrency===''&&source.initialized===false)
     ||source.realUsdRiskPolicy!==(source.mode===2&&source.accountCurrency==='USD'))fail('INVALID_REQUEST');
-   Object.assign(heartbeat,{riskPolicyVersion:1,realUsdRiskPolicy:source.realUsdRiskPolicy,accountCurrency:source.accountCurrency,realCapitalReady:source.realCapitalReady});
+   Object.assign(heartbeat,{riskPolicyVersion:source.riskPolicyVersion,realUsdRiskPolicy:source.realUsdRiskPolicy,accountCurrency:source.accountCurrency,realCapitalReady:source.realCapitalReady});
+   if(source.riskPolicyVersion===2){
+    for(const key of ['realMinimumCapital','realReferenceLot'])
+     if(source[key]!==null&&(typeof source[key]!=='number'||!Number.isFinite(source[key])||source[key]<=0))fail('INVALID_REQUEST');
+    if(source.realReferenceMoveUSD!==null&&(typeof source.realReferenceMoveUSD!=='number'||!Number.isFinite(source.realReferenceMoveUSD)||source.realReferenceMoveUSD<=0))fail('INVALID_REQUEST');
+    Object.assign(heartbeat,{realMinimumCapital:source.realMinimumCapital,realReferenceLot:source.realReferenceLot,realReferenceMoveUSD:source.realReferenceMoveUSD});
+   }
   }
  }
  if(['active','paused','disconnected'].includes(input.status)&&!heartbeat)fail('INVALID_REQUEST');

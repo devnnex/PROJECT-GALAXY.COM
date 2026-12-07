@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LabsLotSize, { parseLabsLotSize } from '../src/components/LabsLotSize';
-import { prepareLabsStrategy } from '../runtime/galaxy-labs/prepare-build.mjs';
+import { prepareLabsStrategy, prepareOwnerStrategy } from '../runtime/galaxy-labs/prepare-build.mjs';
 import { createLabsHandler } from '../supabase/functions/galaxy-labs/handler';
 import { validateMemberInput, validateWorkerInput } from '../supabase/functions/galaxy-labs/protocol';
 
@@ -34,6 +34,12 @@ it('adapts only private sizing references while preserving the original input an
   expect(fixture).not.toContain('LabsRequestedLot');
   expect(() => prepareLabsStrategy(adapted)).toThrow();
   expect(() => prepareLabsStrategy('input double Other=1;')).toThrow();
+  const owner=prepareOwnerStrategy(fixture);
+  expect(owner).toContain('MathMin(OwnerRequestedLot,1)');
+  expect(owner).toContain('if(OwnerAcceptLot(tipo,lot,precio,sl))');
+  expect(owner).toContain('!OwnerFinalEntryCheck(tipo,lot,precio,sl)');
+  expect(owner).not.toContain('LabsRequestedLot');
+  expect(owner).toContain('void LoteAceptable() {}');
 });
 
 it('sends the lot RPC through the requesting user JWT and strips forged ownership', async () => {

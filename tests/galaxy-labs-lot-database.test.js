@@ -38,6 +38,7 @@ beforeAll(async()=>{
   await db.exec(readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8'));
  await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
  await db.exec(readFileSync(new URL('../supabase/migrations/20261204050000_galaxy_labs_real_risk.sql',import.meta.url),'utf8'));
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261206040000_adaptive_real_capital.sql',import.meta.url),'utf8'));
  await db.exec("insert into galaxy_labs_protected_accounts(login) values('700001'),('700002')");
 },30000);
 beforeEach(async()=>{
@@ -137,4 +138,9 @@ it('publishes only observed real policy fields to the member and administrator, 
  expect(snapshot.adminConnections[0]).toMatchObject({id:saved.id,realUsdRiskPolicy:true,realCapitalReady:false});
  await db.exec(readFileSync(new URL('../supabase/migrations/20261204050000_galaxy_labs_real_risk.sql',import.meta.url),'utf8'));
  expect((await value('select get_galaxy_labs_admin() result')).adminConnections[0].realUsdRiskPolicy).toBe(true);
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261206040000_adaptive_real_capital.sql',import.meta.url),'utf8'));
+ await who(member);
+ const newer=(await poll()).jobs[0];
+ await report(newer,'active',{...lotProof(newer),riskPolicyVersion:2,realUsdRiskPolicy:true,accountCurrency:'USD',realCapitalReady:true,realMinimumCapital:11,realReferenceLot:.01,realReferenceMoveUSD:10});
+ expect((await value('select get_galaxy_labs() result')).connection).toMatchObject({riskPolicyVersion:2,realMinimumCapital:11,realReferenceLot:.01});
 });

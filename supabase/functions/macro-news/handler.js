@@ -36,14 +36,15 @@ export function validateMacroSync(body, now = Date.now()) {
       || (r.audit && (!Array.isArray(r.audit) || r.audit.length > 80))) throw Error('INVALID_REQUEST');
     for (const key of ['ask','bid','entry']) if (r[key] !== null && (!Number.isFinite(r[key]) || r[key] <= 0)) throw Error('INVALID_REQUEST');
     if (r.policy != null) {
-      r.policy=select(r.policy,['takeProfitNFPUSD','takeProfitCPIUSD','takeProfitPPIUSD','stopLossUSD','pendingExpirySeconds','riskConfigured','maxSpreadUSD','maxDailyLoss','brokerMarginOnly','capitalLossPercent','tradingEnabled','demoOnly']);
+      r.policy=select(r.policy,['takeProfitNFPUSD','takeProfitCPIUSD','takeProfitPPIUSD','stopLossUSD','pendingExpirySeconds','riskConfigured','maxSpreadUSD','maxDailyLoss','brokerMarginOnly','capitalLossPercent','tradingEnabled','demoOnly','reduceRealLotToFit','realCapitalMultiplier','realBenchmarkMoveUSD']);
       if (!['takeProfitNFPUSD','takeProfitCPIUSD','takeProfitPPIUSD'].every(key=>Number.isFinite(r.policy[key])&&r.policy[key]>0)
         || !Number.isFinite(r.policy.stopLossUSD) || r.policy.stopLossUSD<0
         || !Number.isInteger(r.policy.pendingExpirySeconds) || r.policy.pendingExpirySeconds<=0 || r.policy.pendingExpirySeconds>86400
         || typeof r.policy.riskConfigured!=='boolean') throw Error('INVALID_REQUEST');
       for(const key of ['maxSpreadUSD','maxDailyLoss']) if(r.policy[key]!=null&&(!Number.isFinite(r.policy[key])||r.policy[key]<0)) throw Error('INVALID_REQUEST');
       if(r.policy.capitalLossPercent!=null&&(!Number.isFinite(r.policy.capitalLossPercent)||r.policy.capitalLossPercent<=0||r.policy.capitalLossPercent>=100)) throw Error('INVALID_REQUEST');
-      for(const key of ['brokerMarginOnly','tradingEnabled','demoOnly']) if(r.policy[key]!=null&&typeof r.policy[key]!=='boolean') throw Error('INVALID_REQUEST');
+      for(const key of ['brokerMarginOnly','tradingEnabled','demoOnly','reduceRealLotToFit']) if(r.policy[key]!=null&&typeof r.policy[key]!=='boolean') throw Error('INVALID_REQUEST');
+      for(const key of ['realCapitalMultiplier','realBenchmarkMoveUSD']) if(r.policy[key]!=null&&(!Number.isFinite(r.policy[key])||r.policy[key]<=0)) throw Error('INVALID_REQUEST');
     }
     if(r.account!=null){
       r.account=select(r.account,['currency','equity','margin','freeMargin','stopOutMode','stopOutLevel','marginCallLevel']);

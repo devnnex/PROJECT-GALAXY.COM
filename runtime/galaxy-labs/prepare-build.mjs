@@ -19,6 +19,11 @@ export function prepareLabsStrategy(source) {
   return source.slice(0, end) + '\ndouble LabsRequestedLot=0.0;' + adapted;
 }
 
+export function prepareOwnerStrategy(source) {
+  return prepareLabsStrategy(source).replace(/\bLabsRequestedLot\b/g,'OwnerRequestedLot')
+    .replace(/\bLabsAcceptLot\b/g,'OwnerAcceptLot').replace(/\bLabsFinalEntryCheck\b/g,'OwnerFinalEntryCheck');
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [sourcePath, outputPath] = process.argv.slice(2);
   if (!sourcePath || !outputPath) throw new Error('Supply private original source and private build directory');
@@ -30,6 +35,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await writeFile(resolve(output, 'DevnexOriginal.mqh'), prepareLabsStrategy(source));
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
+  await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
   for (const file of ['NewsEngine.mqh','NewsPolicy.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));
   console.log('Private community build prepared; original source unchanged.');

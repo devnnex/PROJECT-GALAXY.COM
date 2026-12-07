@@ -23,6 +23,7 @@ input double NewsMaxSpreadUSD=0.0; // 0 explicitly disables the custom cap; brok
 input double NewsMaxDailyLoss=0.0; // 0 explicitly disables the daily-loss gate, as requested by owner.
 input bool NewsBrokerMarginOnly=true; // News-only: validate actual broker funds; no inherited percentage reserve.
 input double NewsCapitalLossPercent=44.0/49.0*100.0; // Per-operation terminal-managed loss closure, not a server SL.
+input bool NewsReduceRealLotToFit=true; // Owner allows reduction, never enlargement, down to the broker minimum.
 input int NewsMaxConcurrentPositions=1;
 input int NewsMaxQuoteAgeSeconds=3;
 input int NewsMaxClockSkewSeconds=2;
@@ -319,6 +320,39 @@ bool NewsPermissions()
       (NewsStopLossUSD<=0 || (SymbolInfoInteger(_Symbol,SYMBOL_ORDER_MODE)&SYMBOL_ORDER_SL)!=0);
 }
 
+bool NewsRealLotFits(double lots,double price,double stop,double target,long release)
+{
+   double margin=0,referencePnl=0;
+   double referenceClose=stop>0?stop:price-10.0; // Entry-capital benchmark only; never attaches a news SL.
+   if(referenceClose<=0 || !OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,lots,price,margin) ||
+      !OrderCalcProfit(ORDER_TYPE_BUY,_Symbol,lots,price,referenceClose,referencePnl) || referencePnl>=0 ||
+      !LabsRealUsdRiskAllowed(AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_MARGIN_FREE),
+         margin,-referencePnl,(int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS))) return false;
+   MqlTradeRequest request={};MqlTradeCheckResult check={};
+   request.action=TRADE_ACTION_PENDING;request.symbol=_Symbol;request.magic=NewsMagicNumber;
+   request.type=ORDER_TYPE_BUY_STOP;request.volume=lots;request.price=price;request.sl=stop;request.tp=target;
+   request.type_filling=ORDER_FILLING_RETURN;request.type_time=ORDER_TIME_SPECIFIED;
+   request.expiration=(datetime)(release+NewsPendingExpirySeconds+newsOffset);
+   return OrderCheck(request,check) && (check.retcode==0 || check.retcode==TRADE_RETCODE_DONE) &&
+      MathIsValidNumber(check.margin_free) && check.margin_free>=0;
+}
+
+double NewsFitRealLot(double requested,double price,double stop,double target,long release)
+{
+   double minimum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),maximum=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
+   if(!MathIsValidNumber(requested) || minimum<=0 || maximum<minimum || step<=0 || requested<minimum) return 0;
+   requested=MathMin(requested,maximum);
+   long left=0,right=(long)MathFloor((requested-minimum)/step+1e-8),best=-1;
+   while(left<=right)
+   {
+      if(!NewsSubmissionWindow((long)TimeGMT(),release,NewsExecutionToleranceSeconds)) return 0;
+      long mid=left+(right-left)/2;double candidate=NormalizeDouble(minimum+(double)mid*step,8);
+      if(NewsRealLotFits(candidate,price,stop,target,release)) { best=mid;left=mid+1; }
+      else right=mid-1;
+   }
+   return best<0?0:NormalizeDouble(minimum+(double)best*step,8);
+}
+
 void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong originalMagic)
 {
    long now=(long)TimeGMT();
@@ -370,6 +404,11 @@ void NewsSubmit(NewsCalendarRow &row,double inheritedLot,bool authorized,ulong o
       if(!OrderCalcProfit(ORDER_TYPE_BUY,_Symbol,minimum,newsEntry,sl,unitRisk) || unitRisk>=0)
       { NewsAudit("BLOCKED","RISK_CALCULATION_FAILED");return; }
       lots=MathFloor((AccountInfoDouble(ACCOUNT_EQUITY)*NewsRiskPercent/100.0/(-unitRisk/minimum))/step+1e-10)*step;
+   }
+   if(LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY)))
+   {
+      if(NewsReduceRealLotToFit) lots=NewsFitRealLot(lots,newsEntry,sl,tp,row.release);
+      else if(!NewsRealLotFits(lots,newsEntry,sl,tp,row.release)) lots=0;
    }
    if(lots<minimum-1e-9 || lots>maximum+1e-9 || MathAbs(lots/step-MathRound(lots/step))>1e-6)
    { NewsAudit("BLOCKED","VOLUME_INVALID");return; }
@@ -589,7 +628,8 @@ void NewsStatus()
       ",\"riskConfigured\":"+(NewsRiskConfigured()?"true":"false")+",\"maxSpreadUSD\":"+DoubleToString(NewsMaxSpreadUSD,8)+
       ",\"maxDailyLoss\":"+DoubleToString(NewsMaxDailyLoss,8)+",\"brokerMarginOnly\":"+(NewsBrokerMarginOnly?"true":"false")+
       ",\"capitalLossPercent\":"+DoubleToString(NewsCapitalLossPercent,10)+",\"tradingEnabled\":"+(NewsTradingEnabled?"true":"false")+
-      ",\"demoOnly\":"+(NewsDemoOnly?"true":"false")+"},\"account\":{\"currency\":\""+NewsJson(AccountInfoString(ACCOUNT_CURRENCY))+
+      ",\"demoOnly\":"+(NewsDemoOnly?"true":"false")+",\"reduceRealLotToFit\":"+(NewsReduceRealLotToFit?"true":"false")+
+      ",\"realCapitalMultiplier\":1.10,\"realBenchmarkMoveUSD\":10.0},\"account\":{\"currency\":\""+NewsJson(AccountInfoString(ACCOUNT_CURRENCY))+
       "\",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),8)+",\"margin\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN),8)+
       ",\"freeMargin\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE),8)+",\"stopOutMode\":"+
       IntegerToString(AccountInfoInteger(ACCOUNT_MARGIN_SO_MODE))+",\"stopOutLevel\":"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_SO_SO),8)+
@@ -630,5 +670,13 @@ void NewsPulse(ulong originalMagic,double inheritedLot,bool authorized)
    NewsStatus();
 }
 
-bool NewsTraditionalAllowed() { return !NewsProtectionEnabled || !newsBlocked; }
+bool NewsTraditionalAllowed()
+{
+   if(!NewsProtectionEnabled) return true;
+   long now=(long)TimeGMT();
+   if(newsBlocked || !newsFeedValid || !newsClockValid || newsEmergency || MathAbs((double)(now-newsFeedClock))>10) return false;
+   for(int i=0;i<ArraySize(newsRows);i++)
+      if(newsRows[i].allowed && NewsGuardWindow(now,newsRows[i].release,(int)newsResume)) return false;
+   return true;
+}
 #endif

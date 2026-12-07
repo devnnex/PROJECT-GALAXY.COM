@@ -1,4 +1,6 @@
-// Additive wrapper: private original source is copied unchanged, never committed.
+// Additive wrapper: a private adapter redirects real risk checks; original source is never modified/published.
+bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
+bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 #define OnInit GalaxyOriginalOnInit
 #define OnTick GalaxyOriginalOnTick
 #define OnDeinit GalaxyOriginalOnDeinit
@@ -6,14 +8,28 @@
 #undef OnInit
 #undef OnTick
 #undef OnDeinit
+#include "RealRiskBroker.mqh"
 bool NewsOriginalRisk(double lots,double price,double stop);
 bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
 bool newsTraditionalWasAllowed=false;
 
+bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
+{
+   if(!LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY)))
+      return LoteAceptable(type,lots,price,stop);
+   return RealUsdBrokerLotAllowed(type,_Symbol,lots,price,stop,magicEA,(ulong)MathRound(DesviacionMaximaUSD/_Point));
+}
+bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
+{
+   return NewsTraditionalAllowed() &&
+      (!LabsRealUsdPolicyApplies(AccountInfoInteger(ACCOUNT_TRADE_MODE),AccountInfoString(ACCOUNT_CURRENCY)) ||
+       OwnerAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
+}
+
 bool NewsOriginalRisk(double lots,double price,double stop)
 {
-   return LoteAceptable(ORDER_TYPE_BUY,lots,price,stop);
+   return OwnerAcceptLot(ORDER_TYPE_BUY,lots,price,stop);
 }
 bool NewsOriginalMargin(double margin)
 {
@@ -23,6 +39,7 @@ bool NewsOriginalMargin(double margin)
 }
 int OnInit()
 {
+   OwnerRequestedLot=LoteDeseado;
    int result=GalaxyOriginalOnInit();
    if(result!=INIT_SUCCEEDED) return result;
    if(!EventSetTimer(1)) return INIT_FAILED;

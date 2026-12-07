@@ -58,6 +58,17 @@ class WorkerTests(unittest.TestCase):
             with self.subTest(missing=key), self.assertRaises(worker.Rejected):
                 worker.validate_job(incomplete)
 
+    def test_observed_adaptive_capital_reaches_bridge_without_private_fields(self):
+        self.beat(riskPolicyVersion=2, realUsdRiskPolicy=True, accountCurrency='USD',
+                  realCapitalReady=True, realMinimumCapital=11,
+                  realReferenceLot=.01, realReferenceMoveUSD=10, password='fixture-secret')
+        observed = self.runtime.heartbeat(self.job)
+        self.assertEqual(observed['riskPolicyVersion'], 2)
+        self.assertEqual(observed['realMinimumCapital'], 11)
+        self.assertEqual(observed['realReferenceLot'], .01)
+        self.assertEqual(observed['realReferenceMoveUSD'], 10)
+        self.assertNotIn('password', observed)
+
     def test_initial_start_is_disabled_and_success_needs_actual_heartbeat(self):
         first = self.runtime.process(self.job)
         self.assertEqual(first['status'], 'provisioning')

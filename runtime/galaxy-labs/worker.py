@@ -26,7 +26,8 @@ FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
 HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnabled',
                          'commandVersion','positions','orders','lotControlVersion','lotSize','lotSizeValid','volumeMin','volumeMax','volumeStep',
-                         'riskPolicyVersion','realUsdRiskPolicy','accountCurrency','realCapitalReady')
+                         'riskPolicyVersion','realUsdRiskPolicy','accountCurrency','realCapitalReady',
+                         'realMinimumCapital','realReferenceLot','realReferenceMoveUSD')
 ANALYTICS_MONEY = ('netProfit','grossProfit','grossLoss','commission','swap','fees')
 ANALYTICS_COUNTS = ('closedTrades','winningTrades','losingTrades','breakevenTrades')
 

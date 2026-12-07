@@ -77,6 +77,16 @@ capital, margin-percentage, SL and risk rules remain unchanged. A configured pos
 daily limit is supported, but current owner policy explicitly disables that gate.
 The original traditional strategy continues outside the protected windows.
 
+Real-USD admission update: the owner approved lot reduction down to the valid symbol
+minimum and a capital reference of 1.10 times the broker-calculated loss for the given
+volume. Traditional entries use their existing actual SL. News entries with SL0 use
+an adverse USD10 PRICE movement only as an admission benchmark, not an attached stop.
+USD10 of calculated monetary loss implies USD11 required equity; USD20 implies USD22.
+Both still require native margin and OrderCheck. No minimum is invented for another
+contract/currency. The USD40 floor and fixed USD10 monetary ceiling are removed.
+Prepared owner includes now redirect the original sizing/final guards through this
+shared policy; the original private MQ5 file remains unchanged. Demo sizing is preserved.
+
 Pending orders are preflighted with a prospective TP, then submitted without a TP so
 a gap cannot execute a target measured from the old pending level. A durable target
 sidecar is flushed before submission. OnTradeTransaction attaches/verifies TP from
