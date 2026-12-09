@@ -60,6 +60,14 @@ El script de despliegue mantiene un historial privado `galaxy_labs_migrations` y
 
 ## Operación
 
+### Salida principal de la estrategia tradicional (9 de diciembre de 2026)
+
+El EA usa por defecto `UsarSeguimientoAnterior=false`: SL inicial a 10 USD de distancia del precio, TP a 15 USD y, al alcanzar 12 USD a favor medidos con Bid en compras y Ask en ventas, SL fijo a entrada +10 USD en compras o entrada -10 USD en ventas. El SL no continúa siguiendo el precio después de ese punto ni retrocede si ya existe un stop más favorable. Los valores son movimiento de cotización de XAUUSD; el resultado monetario depende del volumen, ejecución y costes.
+
+Los inputs `ObjetivoMovimientoUSD=15`, `ActivarProteccionUSD=12` y `AsegurarMovimientoUSD=10` describen el modo principal. `UsarSeguimientoAnterior=true` recupera el BE/trailing anterior y omite el TP fijo en nuevas entradas. La preferencia existente de mantener BE hasta +20 pertenece únicamente a ese modo anterior; no altera la protección fija del nuevo modo principal. El TP se envía con la orden y se alinea al precio real de entrada en la gestión posterior. Se respetan tick, stops/freeze, permisos del símbolo y códigos de respuesta del bróker.
+
+La dependencia privada incorpora `StrategyExitPolicy.mqh` junto al EA original. El adaptador conserva las señales, filtro de spread, sizing, riesgo real, controles de cuenta y motor separado de noticias. El cambio del binario se aplica con el despliegue gradual existente: las posiciones anteriores conservan su gestión hasta quedar sin posiciones/órdenes, sin liquidarlas para actualizar. La cuenta real protegida del propietario no se activa ni se reinicia mediante esta entrega.
+
 ### Política de cuentas reales USD
 
 Para cuentas **reales USD**, la política v2 sustituye el piso de US$40 y el presupuesto fijo de US$10 por la proporción del ejemplo aprobado: **capital requerido = 1.10 × pérdida estimada hasta el SL**, redondeado hacia arriba a la precisión monetaria de la cuenta. Si MT5 calcula US$10 de pérdida con 0.01 lotes y 10 USD de movimiento, se requieren US$11; si calcula US$20 para otro lotaje, se requieren US$22. No se supone un tamaño de contrato fijo ni que US$11 sean suficientes en todos los brókeres.

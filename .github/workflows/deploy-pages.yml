@@ -36,6 +36,7 @@ jobs:
         run: |
           ./runtime/galaxy-labs/test-real-risk.ps1
           ./runtime/galaxy-labs/test-trade-stops.ps1
+          ./runtime/galaxy-labs/test-fixed-exit.ps1
 
       - name: Verify news guard and official calendar boundaries
         run: python3 -m unittest discover -s runtime/macro-news -p 'test_*.py'

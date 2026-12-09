@@ -11,8 +11,13 @@ requested lot references, and routes the single risk acceptance call through
 the wrapper. Keep that dependency and generated EX5 files outside the public
 repository. Compile GalaxyLabs.mq5 with RealRiskPolicy.mqh, RealRiskBroker.mqh and the standard
 MQL5 Include directory, plus TradeControl.mqh and TradeStopPolicy.mqh. The private
-stop adapter redirects only the theoretical stop price calculation; the original
-strategy file is not modified. Opt-in holds BE until +20 USD, then trails at5 USD.
+stop adapter redirects only the legacy theoretical stop price calculation; build
+preparation never overwrites the supplied private strategy file. The strategy
+default is now fixed TP+15/initial SL-10, locking SL+10 once favorable movement
+reaches+12 (mirrored for sells). UsarSeguimientoAnterior=true restores legacy
+BE/trailing and no fixed TP on new entries. Its opt-in holds BE until +20 USD,
+then trails at5 USD; that hold has no effect on the new fixed-exit mode.
+Compile and distribute StrategyExitPolicy.mqh with the private original source.
 Authenticated position-close commands are owner-only, exact-position, profit-only
 and expire in30 seconds. Their local durable claim prevents automatic replay.
 
