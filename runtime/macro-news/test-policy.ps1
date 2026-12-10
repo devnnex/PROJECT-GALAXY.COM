@@ -7,9 +7,21 @@ using System;
 public static class MacroNewsPolicy {
  static bool MathIsValidNumber(double value) { return !double.IsNaN(value) && !double.IsInfinity(value); }
  static double MathCeil(double value) { return Math.Ceiling(value); }
+ static double MathFloor(double value) { return Math.Floor(value); }
  static double NormalizeDouble(double value,int digits) { return Math.Round(value,digits,MidpointRounding.AwayFromZero); }
 '@+$body+'}')
 $release=1800000000L
+foreach($offset in @(-61,-60,-30,-2,-1,0,1)) {
+ if([MacroNewsPolicy]::NewsFollowWindow($release+$offset,$release) -ne ($offset -ge -60 -and $offset -lt -1)){throw 'Tracking/freeze boundary'}
+}
+foreach($tick in @(.01,.1,.25,1,2.5)) {
+ foreach($price in @(4250,4250.001,4250.31)) {
+  $buy=[MacroNewsPolicy]::NewsPendingLevel($true,$price,$price+.2,$tick)
+  $sell=[MacroNewsPolicy]::NewsPendingLevel($false,$price,$price+.2,$tick)
+  if($buy -lt $price+.2+10-1e-8 -or $buy -ge $price+.2+10+$tick+1e-8){throw 'Buy distance and tick normalization'}
+  if($sell -gt $price-10+1e-8 -or $sell -le $price-10-$tick-1e-8){throw 'Sell distance and tick normalization'}
+ }
+}
 foreach($pair in @(@(-1801,$false),@(-1800,$true),@(-121,$true),@(-120,$true),@(0,$true),@(3599,$true),@(3600,$false))) {
  if([MacroNewsPolicy]::NewsGuardWindow($release+$pair[0],$release,3600) -ne $pair[1]){throw 'Traditional gate boundary'}
 }
@@ -41,7 +53,7 @@ if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,15,15,1)){throw 'Percentage sizin
 if([MacroNewsPolicy]::NewsExitPolicyValid(-1,30,15,15,0)){throw 'Negative SL accepted'}
 if([MacroNewsPolicy]::NewsExitPolicyValid(0,30,0,15,0)){throw 'Missing family TP accepted'}
 if([MacroNewsPolicy]::NewsExitPolicyValid(0,[double]::NaN,15,15,0)){throw 'Nonfinite TP accepted'}
-$newCases=0
+$newCases=37
 foreach($pair in @(@(0,$true),@(100,$true),@(-1,$false),@([double]::NaN,$false),@([double]::PositiveInfinity,$false))) {
  if([MacroNewsPolicy]::NewsOptionalLimitValid($pair[0]) -ne $pair[1]){throw 'Optional limit configuration'};$newCases++
 }
@@ -59,4 +71,12 @@ foreach($case in @(@(-43.99,44,$false,$false),@(-44,44,$false,$true),@(-44.01,44
  if([MacroNewsPolicy]::NewsCapitalCloseRequired($case[0],$case[1],$case[2]) -ne $case[3]){throw 'Capital closure and durable latch'};$newCases++
 }
 if([MacroNewsPolicy]::NewsCapitalLossLimit(0.01,(44.0/49.0*100.0),2) -ne 0){throw 'Unrepresentable loss fraction accepted'};$newCases++
+foreach($distance in @(15.0,30.0)) {
+ foreach($entry in @(4250.0,4261.5,4298.31)) {
+  foreach($tick in @(0.01,0.25,2.5)) {
+   $target=[MacroNewsPolicy]::NewsSideTarget($false,$entry,$distance,$tick)
+   if($target -gt $entry-$distance+1e-8 -or $target -le $entry-$distance-$tick-1e-8){throw 'Sell actual-fill target distance'};$newCases++
+  }
+ }
+}
 Write-Output "MQL policy: $(63+$newCases) actual-function time, target, spread, margin and capital-protection cases passed."

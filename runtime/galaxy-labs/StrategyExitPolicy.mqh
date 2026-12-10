@@ -15,6 +15,13 @@ bool StrategyFixedLockReady(double advance,double trigger)
 {
    return MathIsValidNumber(advance) && advance>=trigger;
 }
+double StrategyProfitStage(double advance,double firstTrigger,double firstLock,double finalTrigger,double finalLock)
+{
+   if(!MathIsValidNumber(advance)) return 0.0;
+   if(advance>=finalTrigger) return finalLock;
+   if(advance>=firstTrigger) return firstLock;
+   return 0.0;
+}
 double StrategyLockedPrice(bool buy,double entry,double locked)
 {
    return buy?entry+locked:entry-locked;

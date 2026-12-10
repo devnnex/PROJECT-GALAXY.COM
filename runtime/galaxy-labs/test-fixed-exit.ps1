@@ -13,6 +13,8 @@ foreach($buy in @($true,$false)) {
  if([FixedStrategyExit]::StrategyTargetPrice($false,$buy,2500,15) -ne (2500+$sign*15)){throw 'Incorrect target'};$cases++
  if([FixedStrategyExit]::StrategyTargetPrice($true,$buy,2500,15) -ne 0){throw 'Legacy TP changed'};$cases++
  foreach($advance in @(-10.0,0.0,5.0,10.0,11.99,12.0,12.01,14.99,15.0,20.0,30.0)) {
+  $expected=0;if($advance -ge 12){$expected=10}elseif($advance -ge 10){$expected=1}
+  if([FixedStrategyExit]::StrategyProfitStage($advance,10,1,12,10) -ne $expected){throw 'Two-stage +10/+1 then +12/+10 policy mismatch'};$cases++
   if([FixedStrategyExit]::StrategyFixedLockReady($advance,12) -ne ($advance -ge 12)){throw 'Incorrect protection trigger'};$cases++
   if([FixedStrategyExit]::StrategyLockedPrice($buy,2500,10) -ne (2500+$sign*10)){throw 'Profit lock must remain fixed'};$cases++
  }

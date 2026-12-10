@@ -213,3 +213,13 @@ Official references: [BLS](https://www.bls.gov/schedule/),
 [Colombia legal time](https://horalegal.inm.gov.co/),
 [MQL5 calendar](https://www.mql5.com/en/docs/calendar),
 [Buy Stop](https://www.mql5.com/en/docs/standardlibrary/tradeclasses/ctrade/ctradebuystop).
+
+## Seguimiento bilateral y congelación (9 de diciembre de 2026)
+
+Esta ampliación sustituye la colocación anterior de una sola Buy Stop. Se prepara una pareja por evento: Buy Stop a Ask +10 USD y Sell Stop a Bid −10 USD, redondeadas hacia fuera al tick. Ambas se validan antes del primer envío y cada lado vuelve a validar cotización, autorización, exposición y margen antes de enviarse. No se incrementa el lotaje configurado. Se conservan los objetivos NFP 30 / CPI-PPI 15 desde la ejecución real, la protección de capital y el vencimiento de pendientes a T+120.
+
+El seguimiento usa ticks y temporizador, con un máximo de diez intentos por segundo y sin modificar niveles que no cambian. Desde T−1 segundo no se envían nuevas modificaciones; una marca durable impide reanudar el seguimiento tras retrocesos del reloj o reinicios. No se cambia volumen ni vencimiento. El instante de aceptación por el servidor depende de latencia y bróker.
+
+El primer fill, incluso parcial, cancela todas las pendientes restantes del mismo evento. Se reconcilian historial, transacciones y posiciones porque [MT5 no garantiza el orden de llegada de las transacciones](https://www.mql5.com/en/docs/event_handlers/ontradetransaction). Esta cancelación no es atómica: un movimiento rápido puede ejecutar los dos lados. Una preparación interrumpida conserva una instrucción durable de cancelación, sin reenvío de órdenes inciertas. Nunca se cancelan órdenes de otra magia o evento.
+
+Validación: políticas reales de MQL traducidas para comprobar distancias, ticks y fronteras de tiempo; TestNewsStraddle.mq5 ejecuta el código de producción con APIs del bróker sustituidas por fixtures, sin órdenes reales. Cubre rechazos, revocación, respuesta tardía, fills antes de aparecer la posición y congelación persistente. Los adaptadores principal y comunitario y el EA privado se compilan con MetaEditor.

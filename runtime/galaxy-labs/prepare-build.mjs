@@ -51,7 +51,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
   for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh','StrategyExitPolicy.mqh'])
     await writeFile(resolve(output,file),await readFile(new URL('./'+file,import.meta.url)));
-  for (const file of ['NewsEngine.mqh','NewsPolicy.mqh'])
+  for (const file of ['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));
   console.log('Private community build prepared; original source unchanged.');
 }

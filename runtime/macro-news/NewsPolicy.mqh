@@ -18,6 +18,24 @@ double NewsRoundEntry(double ask,double tick)
    if(!MathIsValidNumber(ask) || !MathIsValidNumber(tick) || ask<=0 || tick<=0) return 0;
    return MathCeil((ask+10.0)/tick-1e-10)*tick;
 }
+bool NewsFollowWindow(long now,long release)
+{
+   return release>60 && now>=release-60 && now<release-1;
+}
+double NewsPendingLevel(bool buy,double bid,double ask,double tick)
+{
+   if(!MathIsValidNumber(bid) || !MathIsValidNumber(ask) || !MathIsValidNumber(tick) || bid<=0 || ask<bid || tick<=0) return 0;
+   if(buy) return NewsRoundEntry(ask,tick);
+   double price=MathFloor((bid-10.0)/tick+1e-10)*tick;
+   return price>0?price:0;
+}
+double NewsSideTarget(bool buy,double entry,double distance,double tick)
+{
+   if(buy) return NewsTargetPrice(entry,distance,tick);
+   if(!MathIsValidNumber(entry) || !MathIsValidNumber(distance) || !MathIsValidNumber(tick) || entry<=0 || distance<=0 || tick<=0) return 0;
+   double result=MathFloor((entry-distance)/tick+1e-10)*tick;
+   return result>0?result:0;
+}
 double NewsTargetPrice(double executedEntry,double distance,double tick)
 {
    if(!MathIsValidNumber(executedEntry) || !MathIsValidNumber(distance) || !MathIsValidNumber(tick) ||

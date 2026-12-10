@@ -3,13 +3,17 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 const adapter=(await readFile(new URL('../runtime/galaxy-labs/prepare-build.mjs',import.meta.url))).toString('base64');
 const exitPolicy=(await readFile(new URL('../runtime/galaxy-labs/StrategyExitPolicy.mqh',import.meta.url))).toString('base64');
+const newsHeaders=Object.fromEntries(await Promise.all(['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/macro-news/'+name,import.meta.url))).toString('base64')])));
 const program=`import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {prepareLabsStrategy,prepareOwnerStrategy,prepareTradeStops,prepareManualStops} from 'file:///var/lib/galaxy-macro-build/prepare-build.mjs';
 const source=await readFile('/srv/apps/mt5/source/XAUUSD_Ruptura_Rangos_M1_M5.mq5','utf8');
 await mkdir('/var/lib/galaxy-macro-build/labs',{recursive:true});
 for(const output of ['/var/lib/galaxy-macro-build','/var/lib/galaxy-macro-build/labs'])
+{
  await writeFile(output+'/StrategyExitPolicy.mqh',Buffer.from('${exitPolicy}','base64'));
+ for(const [name,data] of Object.entries(${JSON.stringify(newsHeaders)}))await writeFile(output+'/'+name,Buffer.from(data,'base64'));
+}
 await writeFile('/var/lib/galaxy-macro-build/original-source.sha256',createHash('sha256').update(source).digest('hex'));
 await writeFile('/var/lib/galaxy-macro-build/DevnexOriginal.mqh',prepareManualStops(prepareTradeStops(prepareOwnerStrategy(source))));
 await writeFile('/var/lib/galaxy-macro-build/labs/DevnexOriginal.mqh',prepareManualStops(prepareTradeStops(prepareLabsStrategy(source))));`;

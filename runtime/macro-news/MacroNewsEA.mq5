@@ -14,6 +14,8 @@ double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,doubl
 #undef OnDeinit
 #include "RealRiskBroker.mqh"
 bool NewsOriginalRisk(double lots,double price,double stop);
+bool NewsOriginalSideRisk(ENUM_ORDER_TYPE type,double lots,double price,double stop);
+bool NewsExecutionAuthorized();
 bool NewsOriginalMargin(double margin);
 #include "NewsEngine.mqh"
 #include "TradeControl.mqh"
@@ -41,6 +43,8 @@ bool NewsOriginalRisk(double lots,double price,double stop)
 {
    return OwnerAcceptLot(ORDER_TYPE_BUY,lots,price,stop);
 }
+bool NewsOriginalSideRisk(ENUM_ORDER_TYPE type,double lots,double price,double stop) { return OwnerAcceptLot(type,lots,price,stop); }
+bool NewsExecutionAuthorized() { return GalaxyAutomaticAllowed(); }
 bool NewsOriginalMargin(double margin)
 {
    double available=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
