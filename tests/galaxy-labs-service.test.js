@@ -5,6 +5,20 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('sends one global command with its revision and retains only verified progress fields',async()=>{
+ backend.getSession.mockResolvedValue({ data:{session:{access_token:'member-session'}} });
+ const control={paused:true,revision:1,updatedAt:new Date().toISOString(),total:2,confirmed:1,pending:1,excluded:0,secret:'never-retain'};
+ backend.invoke.mockResolvedValue({data:{...ready(),canAdmin:true,adminConnections:[],globalControl:control}});
+ const result=await galaxyLabs.adminGlobalPause(true,0);
+ expect(backend.invoke.mock.calls.at(-1)[1].body).toEqual({action:'admin-global-pause',paused:true,revision:0});
+ expect(result.globalControl).toEqual({...control,secret:undefined});
+ expect(JSON.stringify(result)).not.toContain('never-retain');
+ for(const update of [{confirmed:3},{paused:'true'},{revision:-1},{pending:0}]){
+  backend.invoke.mockResolvedValue({data:{...ready(),canAdmin:true,adminConnections:[],globalControl:{...control,...update}}});
+  await expect(galaxyLabs.adminStatus()).rejects.toThrow();
+ }
+});
+
 it('explains a broker credential rejection to the member without mislabeling other failures', () => {
   const connection = { status: 'error', desiredState: 'active', messageCode: 'AUTH_FAILED' };
   const result = labsConnectionState({ ...ready(), connection });

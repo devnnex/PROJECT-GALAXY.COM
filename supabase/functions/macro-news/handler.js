@@ -146,7 +146,7 @@ export function createMacroHandler({ authenticate, userRpc, adminRpc, workerToke
       }
       return json(await userRpc(authorization,'get_macro_news',{}));
     } catch (error) {
-      const known=['INVALID_REQUEST','ACCESS_DENIED','CONNECTION_NOT_FOUND','WORKER_OFFLINE','POSITION_CHANGED','NOT_IN_PROFIT','CLOSE_PENDING','ACCOUNT_EXPIRED','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED'];
+      const known=['GLOBAL_PAUSED','INVALID_REQUEST','ACCESS_DENIED','CONNECTION_NOT_FOUND','WORKER_OFFLINE','POSITION_CHANGED','NOT_IN_PROFIT','CLOSE_PENDING','ACCOUNT_EXPIRED','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED'];
       const code=known.includes(error.message)?error.message:'SERVICE_UNAVAILABLE';
       return json({error:code},code==='INVALID_REQUEST'?400:code==='ACCESS_DENIED'?403:code==='CONNECTION_NOT_FOUND'?404:['SERVICE_UNAVAILABLE','WORKER_OFFLINE'].includes(code)?503:409);
     }

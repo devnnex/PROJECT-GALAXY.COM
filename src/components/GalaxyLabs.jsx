@@ -7,6 +7,7 @@ import LabsLotSize from './LabsLotSize';
 import TradeManagement from './TradeManagement';
 import LabsRealRiskRules from './LabsRealRiskRules';
 import MacroNewsDashboard from './MacroNewsDashboard';
+import LabsGlobalAutomation from './LabsGlobalAutomation';
 import { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs, hasLabsCapacity } from '../services/galaxy-labs';
 import { watchVisibleResource } from '../services/visible-refresh';
 import { lockAppScroll } from '../services/lock-app-scroll';
@@ -323,12 +324,12 @@ export default function GalaxyLabs({ user }) {
   }, []);
   const adminAction = async (name, connectionId, durationSeconds) => {
     if (pending.current) return;
-    if (stale || adminStale || Math.abs(now - Date.parse(adminState?.serverNow)) > 30_000 || !canManageLabs(user, state) || adminState?.canAdmin !== true || !adminState.adminConnections.some((connection) => connection.id === connectionId)) {
+    if (stale || adminStale || Math.abs(now - Date.parse(adminState?.serverNow)) > 30_000 || !canManageLabs(user, state) || adminState?.canAdmin !== true || (name === 'global' ? !adminState.globalControl : !adminState.adminConnections.some((connection) => connection.id === connectionId))) {
       setError('La administración cambió. Actualiza el estado antes de continuar.'); setConfirm(false); watcher.current?.refresh(); return;
     }
     pending.current = true; revision.current++; const version = revision.current; setBusy(true); setError('');
     try {
-      const next = name === 'disconnect' ? await galaxyLabs.adminDisconnect(connectionId) : await galaxyLabs.adminSetExpiry(connectionId, durationSeconds);
+      const next = name === 'global' ? await galaxyLabs.adminGlobalPause(connectionId, durationSeconds) : name === 'disconnect' ? await galaxyLabs.adminDisconnect(connectionId) : await galaxyLabs.adminSetExpiry(connectionId, durationSeconds);
       if (alive.current && version === revision.current) { setAdminState(next); setAdminStale(false); setConfirm(false); }
     } catch (cause) {
       if (alive.current && version === revision.current) { setError(cause.message); setAdminState(null); setAdminStale(true); setConfirm(false); }
@@ -361,6 +362,7 @@ export default function GalaxyLabs({ user }) {
     <header className={`gl-hero ${activeView !== 'guide' ? 'gl-hero-compact' : ''}`}><div className="gl-hero-copy"><span className="gl-lab-label"><span />LABORATORIO GALAXY · DEMO Y REAL</span><h1 id="gl-title">Galaxy <em>Labs<span>.</span></em></h1><p className="gl-hero-lead">{visibleState?.connection ? <>Tu laboratorio.<br />Tu bot, a la vista.</> : <>Donde las estrategias<br />se ponen a prueba.</>}</p><p className="gl-hero-detail">{visibleState?.connection ? 'Consulta el estado y los resultados de tu cuenta. Tu laboratorio permanece en el servidor cuando cierras tus aplicaciones.' : 'Conecta tu cuenta y explora la ruptura de rangos en el oro. El bot trabaja en el servidor, incluso cuando tú te desconectas.'}</p><div className="gl-hero-tags"><span><Atom size={14} />Ruptura de rangos</span><span><ShieldCheck size={14} />Entorno experimental</span></div></div><GalaxyLaboratoryArt /></header>
     <div className="gl-views" role="tablist" aria-label="Secciones de Galaxy Labs" onKeyDown={switchTab}>{views.map(([id, label, Icon]) => <button key={id} id={`gl-tab-${id}`} role="tab" aria-selected={activeView === id} aria-controls={`gl-panel-${id}`} tabIndex={activeView === id ? 0 : -1} disabled={busy} onClick={() => selectView(id)}><Icon size={17} />{label}{id === 'analytics' && <span><LockKeyhole size={11} />Privado</span>}</button>)}</div>
     <div className="gl-status-bar"><span className={`gl-lab-status ${!loading && !stale && visibleState?.workerOnline ? 'online' : ''}`}><i />{loading ? 'Comprobando laboratorio' : stale ? 'Estado sin verificar' : visibleState?.workerOnline ? 'Laboratorio disponible' : 'Laboratorio sin conexión'}</span><span>Demo / Real <b>·</b> XAUUSD <b>·</b> M5</span><button type="button" disabled={busy} onClick={() => watcher.current?.refresh()} aria-label="Actualizar estado del laboratorio"><RefreshCw size={15} />Actualizar</button></div>
+    <LabsGlobalAutomation allowed={adminAllowed} control={owner === user?.id ? adminState?.globalControl : null} stale={adminStale || stale || Math.abs(adminNow - Date.parse(adminState?.serverNow)) > 30_000} busy={busy} onToggle={(paused, revision) => adminAction('global', paused, revision)} />
     {error && <div className="gl-error-banner" role="alert"><ShieldCheck size={19} /><span>{error}</span><button aria-label="Cerrar aviso" type="button" onClick={() => setError('')}><X size={17} /></button></div>}
     {stale && !error && <div className="gl-sync-note" role="status">No pudimos actualizar el estado. Estamos reconectando; las nuevas conexiones permanecerán bloqueadas hasta verificarlo.</div>}
     <div id={`gl-panel-${activeView}`} role="tabpanel" tabIndex={0} aria-labelledby={`gl-tab-${activeView}`}>

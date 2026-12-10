@@ -62,7 +62,7 @@ try {
     commit;`});
   const history=JSON.parse(await cliRun(['db','query',`--remote=${project}`,'--read-only','select version from public.galaxy_labs_migrations']));
   const applied=new Set((history.rows||[]).map(row=>row.version));
-  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql','20261204010000_galaxy_labs_capacity.sql','20261204020000_galaxy_labs_slot_status.sql','20261204030000_galaxy_labs_credentials.sql','20261204040000_galaxy_labs_lot_size.sql','20261204050000_galaxy_labs_real_risk.sql','20261210010000_galaxy_labs_account_analytics.sql']) {
+  for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql','20261204010000_galaxy_labs_capacity.sql','20261204020000_galaxy_labs_slot_status.sql','20261204030000_galaxy_labs_credentials.sql','20261204040000_galaxy_labs_lot_size.sql','20261204050000_galaxy_labs_real_risk.sql','20261210010000_galaxy_labs_account_analytics.sql','20261210020000_galaxy_labs_global_pause.sql']) {
     if(applied.has(name)) continue;
     const migration=await readFile(join(root,'supabase/migrations',name),'utf8');
     await cliRun(['db','query',`--remote=${project}`],{input:`begin;\n${migration}\ninsert into public.galaxy_labs_migrations(version) values('${name}') on conflict(version) do nothing;\ncommit;`});

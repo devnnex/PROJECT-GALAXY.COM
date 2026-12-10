@@ -5,10 +5,15 @@ export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQ
 const fail=(code)=>{throw new Error(code);};
 for(const code of ['LOT_SIZE_INVALID','LOT_SIZE_UNSUPPORTED','UPDATING_BOT'])messageCodes.add(code);
 for(const code of ['INVALID_LOT_SIZE','LOT_SIZE_UNSUPPORTED'])MEMBER_ERRORS.add(code);
+for(const code of ['GLOBAL_PAUSED','STATE_CHANGED'])MEMBER_ERRORS.add(code);
 
 export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  const action=input.action;
+ if(action==='admin-global-pause'){
+  if(typeof input.paused!=='boolean'||!Number.isSafeInteger(input.revision)||input.revision<0)fail('INVALID_REQUEST');
+  return {action,paused:input.paused,revision:input.revision};
+ }
  if(action==='set-lot-size'){
   const lot=input.lotSize;
   if(!uuid.test(input.connectionId||''))fail('INVALID_REQUEST');

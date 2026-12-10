@@ -19,6 +19,16 @@ function harness(extra={}){
  return {...dependencies,handler:createLabsHandler(dependencies)};
 }
 
+it('routes a validated global request through the caller JWT and propagates authorization and stale-state errors',async()=>{
+ const h=harness();await h.handler(req({action:'admin-global-pause',paused:true,revision:2}));
+ expect(h.userRpc).toHaveBeenCalledWith('Bearer fixture','admin_set_galaxy_labs_global_pause',{p_paused:true,p_revision:2});
+ expect(h.adminRpc).not.toHaveBeenCalled();
+ for(const [message,status] of [['ACCESS_DENIED',403],['STATE_CHANGED',409],['GLOBAL_PAUSED',409]]){
+  h.userRpc.mockRejectedValueOnce(new Error(message));expect((await h.handler(req({action:'admin-global-pause',paused:false,revision:2}))).status).toBe(status);
+ }
+ for(const input of [{paused:'true',revision:0},{paused:true,revision:-1},{paused:false,revision:1.5},{paused:false,revision:'2'}])expect(()=>validateMemberInput({action:'admin-global-pause',...input})).toThrow('INVALID_REQUEST');
+});
+
 it('encrypts UTF8 passwords using the worker public key and returns no password/ciphertext to members',async()=>{
  const h=harness();const response=await h.handler(req({action:'connect',login:'100001',password,consent:true}));
  expect(response.status).toBe(202);expect(await response.json()).toEqual(state);

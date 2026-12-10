@@ -34,6 +34,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    if(input.action==='set-lot-size')return json(await userRpc(authorization,'set_galaxy_lab_lot',{p_connection_id:input.connectionId,p_lot_size:input.lotSize}),202);
    // Admin authorization is checked against auth.users inside each user-JWT RPC.
    if(input.action==='admin-status')return json(await userRpc(authorization,'get_galaxy_labs_admin',{}));
+   if(input.action==='admin-global-pause')return json(await userRpc(authorization,'admin_set_galaxy_labs_global_pause',{p_paused:input.paused,p_revision:input.revision}),202);
    if(input.action==='admin-analytics')return json(await userRpc(authorization,'get_galaxy_labs_analytics',{p_period_days:input.periodDays}));
    if(input.action==='my-analytics')return json(await userRpc(authorization,'get_my_galaxy_labs_analytics',{p_period_days:input.periodDays}));
    if(input.action==='admin-disconnect')return json(await userRpc(authorization,'admin_disconnect_galaxy_lab',{p_connection_id:input.connectionId}),202);
@@ -57,7 +58,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    return json(await userRpc(authorization,'request_galaxy_lab_action',{p_connection_id:input.connectionId,p_action:input.action}),202);
   }catch(failure){
    const code=MEMBER_ERRORS.has(failure?.message)?failure.message:'SERVICE_UNAVAILABLE';
-   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED'].includes(code)?409:
+   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED','GLOBAL_PAUSED','STATE_CHANGED'].includes(code)?409:
     code==='RATE_LIMITED'?429:code==='ACCESS_DENIED'?403:code==='AUTH_REQUIRED'?401:code==='CONNECTION_NOT_FOUND'?404:
     code==='WORKER_OFFLINE'||code==='SERVICE_UNAVAILABLE'?503:400;
    return error(code,status);

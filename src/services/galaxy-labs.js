@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
 
 const safeErrors = {
+  GLOBAL_PAUSED: 'Elkin mantiene la pausa global activa. Solo puede reanudarse desde el control conjunto.',
+  STATE_CHANGED: 'El control global cambió. Actualiza el estado antes de volver a intentarlo.',
   INVALID_LOT_SIZE: 'Ese lotaje no es válido para tu cuenta. Revisa el mínimo, el máximo y el paso permitido por Deriv.',
   LOT_SIZE_UNSUPPORTED: 'El bot aún no ha confirmado el control de lotaje. Actualiza el estado y vuelve a intentarlo.',
   CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. Solicita asistencia al administrador antes de modificar su acceso.',
@@ -69,12 +71,12 @@ async function request(action, payload = {}) {
       if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !hasLabsCapacity(data) || data.adminConnections.length !== data.occupied
         || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
       return { canAdmin: true, capacity: data.capacity, occupied: data.occupied, available: data.available, serverNow: data.serverNow,
-        receivedAt: Date.now(), workerOnline: data.workerOnline, slots: publicSlots(data), adminConnections: data.adminConnections.map(publicConnection) };
+        receivedAt: Date.now(), globalControl: publicGlobalControl(data.globalControl), workerOnline: data.workerOnline, slots: publicSlots(data), adminConnections: data.adminConnections.map(publicConnection) };
     }
     if (!hasLabsCapacity(data)
       || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
     return { capacity: data.capacity, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
-      canAdmin: data.canAdmin === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
+      canAdmin: data.canAdmin === true, globalPaused: data.globalPaused === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
     if (Object.values(safeErrors).includes(error?.message)) throw error;
     throw new Error(fallback);
@@ -84,6 +86,14 @@ async function request(action, payload = {}) {
 }
 
 // Keep credentials and unexpected backend fields out of every view model.
+function publicGlobalControl(value) {
+  if (value == null) return null;
+  if (typeof value.paused !== 'boolean' || !Number.isSafeInteger(value.revision) || value.revision < 0 || !Number.isFinite(Date.parse(value.updatedAt))
+    || !['total', 'confirmed', 'pending', 'excluded'].every(key => Number.isInteger(value[key]) && value[key] >= 0 && value[key] <= LABS_MAX_CAPACITY)
+    || value.confirmed + value.pending !== value.total) throw new Error(fallback);
+  return Object.fromEntries(['paused', 'revision', 'updatedAt', 'total', 'confirmed', 'pending', 'excluded'].map(key => [key, value[key]]));
+}
+
 function publicConnection(connection) {
   if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
   if (connection.lotSize != null && (typeof connection.lotSize !== 'number' || !Number.isFinite(connection.lotSize) || connection.lotSize <= 0 || connection.lotSize > 1000000)) throw new Error(fallback);
@@ -141,6 +151,10 @@ export const galaxyLabs = {
   resume: (connectionId) => request('resume', { connectionId }),
   disconnect: (connectionId) => request('disconnect', { connectionId }),
   adminStatus: () => request('admin-status'),
+  adminGlobalPause(paused, revision) {
+    if (typeof paused !== 'boolean' || !Number.isSafeInteger(revision) || revision < 0) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
+    return request('admin-global-pause', { paused, revision });
+  },
   adminAnalytics(periodDays = 30) {
     if (![0, 7, 30, 90].includes(periodDays)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
     return request('admin-analytics', { periodDays });
