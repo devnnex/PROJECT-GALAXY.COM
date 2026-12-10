@@ -53,6 +53,11 @@ it('accepts a 92-day bounded report without relaxing the normal credential body 
  expect((await h.handler(request({...body,untrusted:'x'.repeat(150000)},true))).status).toBe(413);
 });
 
+it('preserves account-wide scope through authenticated worker validation without accepting unknown versions',()=>{
+ expect(validateAnalyticsInput({...metrics(),schemaVersion:2}).schemaVersion).toBe(2);
+ for(const schemaVersion of [0,3,'2',true,null])expect(()=>validateAnalyticsInput({...metrics(),schemaVersion})).toThrow('INVALID_REQUEST');
+});
+
 it('rejects nonfinite amounts, broken conservation, duplicate/impossible days, modes and unbounded arrays',()=>{
  for(const change of [{netProfit:NaN},{grossLoss:-1},{commission:Infinity},{balance:1e13},{closedTrades:2.5},{winningTrades:2},
   {currency:'USD<script>'},{currencyDigits:9},{excludedMixedPositions:-1},{since:1800000001},{schemaVersion:'1'},{dayBasis:'UTC'},

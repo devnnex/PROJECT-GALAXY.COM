@@ -11,6 +11,12 @@ const account = (updates = {}) => ({ connectionId: 'connection-a', userId: 'memb
 const response = (updates = {}) => ({ canAdmin: true, serverNow: '2026-12-03T12:00:00Z', periodDays: 30, accounts: [account()], ...updates });
 
 describe('private analytics transport normalization', () => {
+  it('preserves the account-wide calculation version for manual-inclusive results', () => {
+    const result = normalizeLabsAnalytics(response({ accounts: [account({ metrics: metrics({ schemaVersion: 2 }) })] }));
+    expect(result.accounts[0].metrics.schemaVersion).toBe(2);
+    expect(result.accounts[0].metrics.balance).toBe(2000);
+    expect(() => normalizeLabsAnalytics(response({ accounts: [account({ metrics: metrics({ schemaVersion: 3 }) })] }))).toThrow();
+  });
   it('accepts an own-data response separately and rejects mixed ownership or administrative access', () => {
     const own = response({ canAdmin: false, canViewOwn: true, userId: 'member-a' });
     expect(normalizeLabsAnalytics(own, { scope: 'member' })).toMatchObject({ canAdmin: false, canViewOwn: true, userId: 'member-a' });

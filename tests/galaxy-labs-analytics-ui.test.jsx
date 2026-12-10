@@ -13,6 +13,22 @@ const data = { canAdmin: true, serverNow: '2026-12-03T12:00:00Z', periodDays: 30
 const view = (props = {}) => renderToStaticMarkup(<GalaxyLabsAnalytics user={user} data={data} {...props} />);
 
 describe('private Galaxy Labs Analytics', () => {
+  it('shows the fresh balance opposite the name and identifies account-wide manual results', () => {
+    const html = view({ data: { ...data, accounts: [{ ...account, metrics: { ...metrics, schemaVersion: 2 } }] } });
+    expect(html).toContain('gla-account-balance is-current');
+    expect(html).toContain('Saldo actual');
+    expect(html).toContain('2.000,00 USD');
+    expect(html).toContain('Cuenta completa · bot y operaciones manuales');
+    expect(html).toContain('Resultado flotante de la cuenta');
+    expect(html).not.toContain('cálculo anterior, solo del bot');
+    const stale = view({ error: 'offline' });
+    expect(stale).toContain('Último saldo');
+    expect(stale).not.toContain('gla-account-balance is-current');
+    const waiting = view({ data: { ...data, accounts: [{ ...account, metrics: null, daily: [] }] } });
+    expect(waiting).not.toContain('2.000,00 USD');
+    expect(waiting).not.toContain('gla-account-balance is-current');
+  });
+
   it('shows a member their personal analysis only when the server and every row match their identity', () => {
     const member = { id: 'member-a', email: 'member@example.invalid' };
     const own = { ...data, canAdmin: false, canViewOwn: true, userId: member.id, accounts: [{ ...account, userId: member.id }] };

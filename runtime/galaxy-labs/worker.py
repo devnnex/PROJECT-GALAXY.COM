@@ -344,7 +344,7 @@ class Runtime:
             if any(type(source.get(key)) is not int for key in ('mode','period','commandVersion')): return None
             if require_flat and any(type(source.get(key)) is not int or source[key]!=0 for key in ('positions','orders')): return None
             value=source.get('analytics')
-            if not isinstance(value,dict) or value.get('schemaVersion')!=1 or value.get('dayBasis')!='broker': return None
+            if not isinstance(value,dict) or type(value.get('schemaVersion')) is not int or value.get('schemaVersion') not in (1,2) or value.get('dayBasis')!='broker': return None
             for key in ('asOf','since','currencyDigits','serverUtcOffsetSeconds','excludedMixedPositions'):
                 if type(value.get(key)) is not int: return None
             if not self.clock()-90<=value['asOf']<=self.clock()+10 or value['since']!=analytics_since(job): return None

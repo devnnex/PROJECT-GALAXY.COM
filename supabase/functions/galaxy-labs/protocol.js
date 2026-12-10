@@ -117,9 +117,9 @@ function statistics(source){
 }
 
 export function validateAnalyticsInput(source){
- if(!source||typeof source!=='object'||Array.isArray(source)||source.schemaVersion!==1||source.dayBasis!=='broker'||
+ if(!source||typeof source!=='object'||Array.isArray(source)||![1,2].includes(source.schemaVersion)||source.dayBasis!=='broker'||
   typeof source.currency!=='string'||!/^[A-Z][A-Z0-9]{2,7}$/.test(source.currency)||!Array.isArray(source.daily)||source.daily.length>92)fail('INVALID_REQUEST');
- const result={schemaVersion:1,dayBasis:'broker',currency:source.currency,...statistics(source)};
+ const result={schemaVersion:source.schemaVersion,dayBasis:'broker',currency:source.currency,...statistics(source)};
  for(const key of ['asOf','since','currencyDigits','serverUtcOffsetSeconds','excludedMixedPositions']){
   if(!Number.isSafeInteger(source[key]))fail('INVALID_REQUEST');result[key]=source[key];
  }

@@ -276,6 +276,15 @@ class WorkerTests(unittest.TestCase):
         self.analytics_file(daily=source['analytics']['daily']*2)
         self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
 
+    def test_analytics_preserves_account_wide_scope_and_rejects_unknown_versions(self):
+        self.runtime.process(self.job)
+        self.analytics_file(schemaVersion=2)
+        self.assertEqual(self.runtime.analytics(self.job,self.heartbeat)['schemaVersion'],2)
+        for version in (0,3,'2',True,None):
+            self.analytics_file(schemaVersion=version)
+            with self.subTest(version=version):
+                self.assertIsNone(self.runtime.analytics(self.job,self.heartbeat))
+
     def test_analytics_persists_delivery_ack_only_after_acceptance_and_retries_rejected_snapshot(self):
         self.runtime.process(self.job)
         self.analytics_file()
@@ -664,7 +673,7 @@ class WorkerTests(unittest.TestCase):
         self.assertIn('"DerivSVG-Server"',source)
         self.assertIn('TimeGMT()<labsValidUntil',source)
         self.assertIn('GestionarStops();',source)
-        self.assertIn('EventSetTimer(1)',source)
+        self.assertIn('EventSetMillisecondTimer(250)',source)
         self.assertIn('ultimaBarra=0',source)
         self.assertIn('DevnexOriginal.mqh',source)
 

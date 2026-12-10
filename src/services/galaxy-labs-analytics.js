@@ -22,11 +22,11 @@ function normalizedFinancial(row) {
 
 function normalizedMetrics(row) {
   if (row === null) return null;
-  if (!row || row.schemaVersion !== 1 || !Number.isSafeInteger(row.asOf) || !Number.isSafeInteger(row.since) || row.since < 0 || row.asOf < row.since
+  if (!row || ![1, 2].includes(row.schemaVersion) || !Number.isSafeInteger(row.asOf) || !Number.isSafeInteger(row.since) || row.since < 0 || row.asOf < row.since
     || !/^[A-Z][A-Z0-9]{2,7}$/.test(row.currency) || !Number.isInteger(row.currencyDigits) || row.currencyDigits < 0 || row.currencyDigits > 8
     || row.dayBasis !== 'broker' || !Number.isInteger(row.serverUtcOffsetSeconds) || Math.abs(row.serverUtcOffsetSeconds) > 86400
     || !['balance', 'equity', 'floatingBot'].every((key) => finite(row[key])) || !count(row.excludedMixedPositions)) return fail();
-  return { schemaVersion: 1, asOf: row.asOf, since: row.since, currency: row.currency, currencyDigits: row.currencyDigits, dayBasis: 'broker',
+  return { schemaVersion: row.schemaVersion, asOf: row.asOf, since: row.since, currency: row.currency, currencyDigits: row.currencyDigits, dayBasis: 'broker',
     serverUtcOffsetSeconds: row.serverUtcOffsetSeconds, balance: row.balance, equity: row.equity, floatingBot: row.floatingBot,
     excludedMixedPositions: row.excludedMixedPositions, ...normalizedFinancial(row) };
 }

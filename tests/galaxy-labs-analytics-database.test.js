@@ -35,7 +35,7 @@ beforeAll(async()=>{
  create function dispatch_pending_push() returns void language sql as $$select$$;
  create function queue_notification_push() returns trigger language plpgsql as $$begin return new;end;$$;
  create trigger notification_web_push after insert on notifications for each row execute function queue_notification_push();`);
- for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql']){
+ for(const name of ['20261203010000_galaxy_labs.sql','20261203020000_galaxy_labs_admin_real.sql','20261203030000_galaxy_labs_analytics.sql','20261203040000_galaxy_labs_member_analytics.sql','20261210010000_galaxy_labs_account_analytics.sql']){
   const migration=readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');await db.exec(migration);await db.exec(migration);
  }
  await db.exec("insert into galaxy_labs_protected_accounts(login) values('700001'),('700002')");
@@ -46,6 +46,19 @@ beforeEach(async()=>{
  await who(member);await poll();
 });
 afterAll(async()=>db?.close());
+
+it('replaces legacy bot totals with recalculated account totals and prevents scope downgrade',async()=>{
+ await reserve();const job=(await poll()).jobs[0];await report(job);
+ const legacy=metrics(job);expect(await ingest(job,legacy)).toEqual({accepted:true});
+ const revised={...basic(),netProfit:75,grossProfit:110};
+ const accountWide={...legacy,...revised,schemaVersion:2,asOf:legacy.asOf+1,daily:[{date:legacy.daily[0].date,...revised}]};
+ expect(await ingest(job,accountWide)).toEqual({accepted:true});
+ await who(admin);const updated=(await analytics()).accounts[0];
+ expect(updated.metrics.schemaVersion).toBe(2);expect(updated.metrics.netProfit).toBe(75);expect(updated.daily[0].netProfit).toBe(75);
+ await who(member);expect((await value('select get_my_galaxy_labs_analytics(30) result')).accounts[0].metrics.schemaVersion).toBe(2);
+ expect(await ingest(job,{...legacy,asOf:legacy.asOf+2})).toEqual({accepted:false});
+ for(const schemaVersion of [0,3,'2',null])expect(await ingest(job,{...accountWide,asOf:legacy.asOf+3,schemaVersion})).toEqual({accepted:false});
+});
 
 it('lets each registered member read only their own current and archived statistics',async()=>{
  await reserve();await reserve(other,'100002');

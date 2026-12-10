@@ -49,7 +49,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
-  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh','StrategyExitPolicy.mqh'])
+  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh','StrategyExitPolicy.mqh','AccountAnalytics.mqh'])
     await writeFile(resolve(output,file),await readFile(new URL('./'+file,import.meta.url)));
   for (const file of ['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));
