@@ -24,6 +24,9 @@ describe('private Galaxy Labs Analytics', () => {
     const stale = view({ error: 'offline' });
     expect(stale).toContain('Último saldo');
     expect(stale).not.toContain('gla-account-balance is-current');
+    const cached=view({data:{...data,receivedAt:Date.now()-120_000}});
+    expect(cached).toContain('Último saldo');
+    expect(cached).not.toContain('gla-account-balance is-current');
     const waiting = view({ data: { ...data, accounts: [{ ...account, metrics: null, daily: [] }] } });
     expect(waiting).not.toContain('2.000,00 USD');
     expect(waiting).not.toContain('gla-account-balance is-current');
@@ -94,5 +97,21 @@ describe('private Galaxy Labs Analytics', () => {
     expect(html).toContain('No pudimos actualizar la información');
     expect(html).toContain('Lectura anterior');
     expect(html).toContain('90,00 USD');
+  });
+
+  it('selects a connected account before archived history and groups both explicitly',()=>{
+    const archived={...account,connectionId:'archived',name:'Archived Member',disconnectedAt:'2026-12-02T00:00:00Z',metrics:null,daily:[]};
+    const html=view({data:{...data,accounts:[archived,account]}});
+    expect(html).toContain('2.000,00 USD');
+    expect(html).toContain('Cuentas conectadas');
+    expect(html).toContain('Conexiones anteriores');
+    expect(html).not.toContain('Primera lectura de MT5 pendiente');
+  });
+
+  it('ends the empty state for an archived connection instead of waiting forever for MT5',()=>{
+    const html=view({data:{...data,accounts:[{...account,disconnectedAt:'2026-12-02T00:00:00Z',metrics:null,daily:[]}]}});
+    expect(html).toContain('Conexión finalizada sin estadísticas');
+    expect(html).not.toContain('Primera lectura de MT5 pendiente');
+    expect(html).not.toContain('0,00 USD');
   });
 });

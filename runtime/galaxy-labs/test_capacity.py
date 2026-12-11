@@ -304,6 +304,23 @@ class DispatcherTests(unittest.TestCase):
         runtime.command.assert_not_called()
         self.assertEqual(api.call.call_count, 1)
 
+    def test_native_analytics_continue_while_waiting_for_a_flat_binary_update(self):
+        runtime=Mock()
+        proof={'entryEnabled':False,'positions':1}
+        runtime.process.return_value={'action':'worker-report','status':'provisioning','messageCode':'UPDATING_BOT','heartbeat':proof}
+        api=Mock();api.call.return_value={'accepted':True}
+        current=job()
+        worker.execute_job(runtime,api,current)
+        runtime.publish_analytics.assert_called_once_with(current,proof)
+        runtime.command.assert_not_called()
+
+    def test_unverified_or_removed_reports_never_publish_new_telemetry(self):
+        for report in ({'status':'provisioning'}, {'status':'error'}, {'status':'disconnected','heartbeat':{'entryEnabled':False}}):
+            runtime=Mock();runtime.process.return_value=report
+            api=Mock();api.call.return_value={'accepted':True}
+            worker.execute_job(runtime,api,job())
+            runtime.publish_analytics.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

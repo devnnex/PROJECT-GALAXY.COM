@@ -14,3 +14,6 @@
 .gla-account-balance.is-current>strong{color:#96ffb8;text-shadow:0 0 15px #68ff9b26}
 .gla-account-tags{grid-column:1/-1;justify-content:flex-start}
 @media(max-width:480px){.gla-account-banner{gap:13px 10px}.gla-account-balance{max-width:132px}.gla-account-balance>span{font-size:7px}.gla-account-balance>strong{font-size:13px}.gla-owner-avatar{flex:none}.gla-account-owner{align-items:flex-start}}
+
+/* A local account change reveals every chart immediately. */
+.gla-page.gla-account-selected .gla-glass{animation:none}

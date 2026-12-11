@@ -719,7 +719,11 @@ def execute_job(runtime,api,job):
         result=api.call(report)
         if result.get('accepted') is False and job['desiredState']!='disconnected':
             runtime.command(job,False)
-        elif result.get('accepted') is True and report.get('status') in ('active','paused'):
+        elif (result.get('accepted') is True and report.get('status')!='disconnected'
+              and isinstance(report.get('heartbeat'),dict)):
+            # Financial telemetry is independent of entry readiness. A verified
+            # terminal waiting for a flat binary update still publishes results.
+            # publish_analytics rechecks identity, version and freshness itself.
             try: runtime.publish_analytics(job,report.get('heartbeat'))
             except Exception:
                 print('Galaxy Labs: analytics delivery pending.',file=sys.stderr,flush=True)

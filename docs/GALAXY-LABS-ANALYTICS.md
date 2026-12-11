@@ -41,3 +41,11 @@ Migraciones: `20261203030000_galaxy_labs_analytics.sql` y `20261210010000_galaxy
 El saldo figura en verde frente al nombre, en la esquina superior derecha de la tarjeta de la cuenta. Cambia con la cuenta seleccionada y conserva su moneda. Una lectura vencida o fallida se rotula «Último saldo»; una conexión archivada, «Saldo al cierre». Sin lectura confirmada se muestra un guion, nunca cero inventado.
 
 Validación v2: el EA compila con cero errores y advertencias; TestAccountAnalytics.mq5 ejecuta 17 comprobaciones con APIs de historial/posiciones simuladas y sin acceso a APIs de trading. Cubre manuales, costes, depósitos/retiros excluidos, cierres parciales y anteriores al corte, reversiones e importes diarios. Las pruebas de permisos comprueban v1/v2 y rechazo de versiones desconocidas o retrocesos de cobertura. El diseño se verificó a 1360, 390 y 320 px, sin desbordamientos.
+
+## Cambio de cuenta y actualización en segundo plano
+
+El selector separa las cuentas conectadas de las conexiones anteriores y comienza por una cuenta conectada. Cambiar de cuenta usa la lectura ya recibida: no solicita otra lectura a MT5 ni hace una petición de red. Los gráficos aparecen inmediatamente al seleccionar; la animación de entrada se conserva al abrir Analytics. Una conexión finalizada sin métricas muestra un estado definitivo, sin prometer una primera lectura futura.
+
+Durante una actualización se mantienen visibles las últimas métricas con su fecha. Al volver a Analytics se reutiliza en memoria la última respuesta verificada durante un máximo de cinco minutos, separada por identidad, permisos y período, mientras se consulta en segundo plano. No se guarda en disco. Un cambio de usuario, una denegación de acceso o una respuesta inválida impiden reutilizar esos datos. La antigüedad de la lectura incluye el tiempo transcurrido desde que se recibió; una caché antigua no se presenta como saldo actual.
+
+La consulta completa de Analytics tiene un límite de diez segundos, incluyendo sesión, respuesta y lectura de errores, para salir de un bloqueo y permitir reintentar. El controlador sigue enviando métricas válidas mientras una cuenta espera a quedar sin posiciones para actualizar su EA. Mantiene las validaciones de identidad, versión y caducidad, sin habilitar operaciones por el hecho de enviar estadísticas.

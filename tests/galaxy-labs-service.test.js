@@ -157,6 +157,17 @@ it('cancels a stalled request and clears its timeout', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('bounds the whole analytics read even when authentication or the response never settles',async()=>{
+ vi.useFakeTimers();
+ for(const blocked of ['session','response','error-details']){
+  backend.getSession.mockImplementation(()=>blocked==='session'?new Promise(()=>{}):Promise.resolve({data:{session:{access_token:'fixture'}}}));
+  backend.invoke.mockImplementation(()=>blocked==='error-details'?Promise.resolve({error:{context:{json:()=>new Promise(()=>{})}}}):new Promise(()=>{}));
+  const result=expect(galaxyLabs.adminAnalytics(30)).rejects.toThrow('No pudimos');
+  await vi.advanceTimersByTimeAsync(10_000);await result;
+  expect(vi.getTimerCount()).toBe(0);
+ }
+});
+
 it('never presents a queued or stale connection as active', () => {
   const now = Date.now();
   const connection = { status: 'active', desiredState: 'active', lastHeartbeatAt: new Date(now).toISOString() };

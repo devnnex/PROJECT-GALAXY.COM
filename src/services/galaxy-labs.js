@@ -50,27 +50,36 @@ const publicError = (detail) => {
   const value = detail?.code || detail?.error;
   return safeErrors[value] || safeErrors[String(value || '').replace(/^GALAXY_LABS_|^LABS_/, '')] || fallback;
 };
+const publicFailure = (detail) => {
+  const code=String(detail?.code||detail?.error||'').replace(/^GALAXY_LABS_|^LABS_/, '');
+  return Object.assign(new Error(publicError(detail)), {code:Object.prototype.hasOwnProperty.call(safeErrors,code)?code:'REQUEST_FAILED'});
+};
 
 async function request(action, payload = {}) {
-  const { data: auth, error: authError } = await supabase.auth.getSession();
-  if (authError || !auth?.session?.access_token) throw new Error(safeErrors.UNAUTHORIZED);
+  const analytics=action==='admin-analytics'||action==='my-analytics';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  let rejectDeadline;
+  const deadline=analytics?new Promise((_,reject)=>{rejectDeadline=reject;}):null;
+  const read=promise=>analytics?Promise.race([promise,deadline]):promise;
+  const timer = setTimeout(() => { controller.abort();rejectDeadline?.(Object.assign(new Error(fallback),{code:'REQUEST_FAILED'})); }, analytics?10_000:20_000);
   try {
-    const { data, error } = await supabase.functions.invoke('galaxy-labs', {
+    const { data: auth, error: authError } = await read(supabase.auth.getSession());
+    if (authError || !auth?.session?.access_token) throw publicFailure({code:'UNAUTHORIZED'});
+    const { data, error } = await read(supabase.functions.invoke('galaxy-labs', {
       body: { action, ...payload }, signal: controller.signal,
       headers: { Authorization: `Bearer ${auth.session.access_token}` },
-    });
+    }));
     if (error) {
-      const detail = error.context?.json ? await error.context.json().catch(() => null) : null;
-      throw new Error(publicError(detail));
+      const detail = error.context?.json ? await read(error.context.json().catch(() => null)) : null;
+      throw publicFailure(detail);
     }
-    if (data?.error) throw new Error(publicError(data));
-    if (action === 'admin-analytics') return normalizeLabsAnalytics(data);
-    if (action === 'my-analytics') {
-      const own = normalizeLabsAnalytics(data, { scope: 'member' });
-      if (own.userId !== auth.session.user?.id) throw new Error(fallback);
-      return own;
+    if (data?.error) throw publicFailure(data);
+    if (analytics) {
+      try {
+        const result=normalizeLabsAnalytics(data,{scope:action==='my-analytics'?'member':'admin'});
+        if(action==='my-analytics'&&result.userId!==auth.session.user?.id)throw new Error(fallback);
+        return result;
+      } catch { throw Object.assign(new Error(fallback),{code:'INVALID_ANALYTICS'}); }
     }
     if (action.startsWith('admin-')) {
       if (data?.canAdmin !== true || !Array.isArray(data.adminConnections) || !hasLabsCapacity(data) || data.adminConnections.length !== data.occupied
@@ -83,8 +92,8 @@ async function request(action, payload = {}) {
     return { capacity: data.capacity, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
       canAdmin: data.canAdmin === true, globalPaused: data.globalPaused === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connections: publicConnections(data), selectedConnectionId: typeof data.selectedConnectionId === 'string' ? data.selectedConnectionId : null, connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
-    if (Object.values(safeErrors).includes(error?.message)) throw error;
-    throw new Error(fallback);
+    if (Object.values(safeErrors).includes(error?.message)||['REQUEST_FAILED','INVALID_ANALYTICS'].includes(error?.code)) throw error;
+    throw Object.assign(new Error(fallback),{code:'REQUEST_FAILED'});
   } finally {
     clearTimeout(timer);
   }
