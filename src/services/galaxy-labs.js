@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
+import { publicStrategyFields } from './labs-strategies';
 import { brokerConnection } from '../../supabase/functions/galaxy-labs/brokers';
 
 const safeErrors = {
@@ -29,6 +30,7 @@ const safeErrors = {
   AUTH_REQUIRED: 'Inicia sesión en Galaxy para continuar.',
   ACCESS_DENIED: 'Tu cuenta Galaxy no tiene acceso al laboratorio.',
   INVALID_LOGIN: 'Revisa el número de cuenta de MT5.',
+  OWNER_ACCOUNT_PROTECTED: 'Esta cuenta ya está administrada en el VPS. No puede conectarse aquí para evitar duplicar el EA. Usa una cuenta diferente o solicita asistencia para cambiar su conexión.',
   INVALID_PASSWORD: 'Revisa la contraseña de trading de tu cuenta de MT5.',
   ACCOUNT_ALREADY_CONNECTED: 'Esta cuenta MT5 ya está vinculada. Usa una cuenta diferente.',
   CONNECTION_EXISTS: 'Ya tienes una cuenta vinculada al laboratorio.',
@@ -105,7 +107,7 @@ function publicGlobalControl(value) {
 function publicConnection(connection) {
   if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
   if (connection.lotSize != null && (typeof connection.lotSize !== 'number' || !Number.isFinite(connection.lotSize) || connection.lotSize <= 0 || connection.lotSize > 1000000)) throw new Error(fallback);
-  return Object.fromEntries(['id', 'slot', 'accountIndex', 'broker', 'accountPurpose', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep', 'riskPolicyVersion', 'realUsdRiskPolicy', 'accountCurrency', 'realCapitalReady', 'realMinimumCapital', 'realReferenceLot', 'realReferenceMoveUSD'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+  return {...Object.fromEntries(['id', 'slot', 'accountIndex', 'broker', 'accountPurpose', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep', 'riskPolicyVersion', 'realUsdRiskPolicy', 'accountCurrency', 'realCapitalReady', 'realMinimumCapital', 'realReferenceLot', 'realReferenceMoveUSD'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]])),...publicStrategyFields(connection)};
 }
 
 function publicSlots(data) {

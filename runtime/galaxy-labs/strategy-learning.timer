@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically validate Galaxy strategy model candidates
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=10min
+Unit=galaxy-strategy-learning.service
+
+[Install]
+WantedBy=timers.target

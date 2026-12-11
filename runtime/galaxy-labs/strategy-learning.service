@@ -1,0 +1,22 @@
+[Unit]
+Description=Galaxy versioned strategy learner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/galaxy-labs/worker.env
+ExecStart=/usr/bin/python3 /usr/local/libexec/galaxy-strategy-learning.py
+Nice=15
+CPUQuota=25%
+MemoryMax=192M
+TasksMax=8
+TimeoutStartSec=180
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/lock
+LogRateLimitIntervalSec=60s
+LogRateLimitBurst=8

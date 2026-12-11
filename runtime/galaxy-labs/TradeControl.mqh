@@ -21,6 +21,9 @@ double GalaxyStopPrice(bool buy,double entry,double close,double advance)
 bool GalaxyTradeEntryAllowed() { return GalaxyAutomaticAllowed(); }
 bool GalaxyBotPosition()
 {
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+   if(StrategyOwnPositionSelected())return true;
+#endif
    ulong magic=(ulong)PositionGetInteger(POSITION_MAGIC);
    return PositionGetString(POSITION_SYMBOL)==_Symbol && (magic==magicEA || magic==NewsMagicNumber || (GalaxyManualMagicValid() && magic==GalaxyManualMagic));
 }
@@ -80,7 +83,11 @@ void GalaxyTradePulse(double configuredLot,bool automaticAccount,bool manualAcco
    // A lost API connection never resets an already accepted protection preference.
    galaxyHoldBE=(hold=="1");galaxyPreferenceRevision=revision;
    galaxyConfigurationClock=published;
-   galaxyAutoPaused=paused=="1";bool changedScope=galaxyActiveScope!=scope;galaxyActiveScope=scope;if(changedScope)GalaxyManualRefresh();GalaxyCancelAutomaticPending();GalaxyFleetProtect();
+   galaxyAutoPaused=paused=="1";bool changedScope=galaxyActiveScope!=scope;galaxyActiveScope=scope;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+   StrategyLoadScopeState(); // Restore unknown automatic entry BEFORE accepting a manual request on startup.
+#endif
+   if(changedScope)GalaxyManualRefresh();GalaxyCancelAutomaticPending();GalaxyFleetProtect();
    if((schema=="2"||schema=="3") && now-published<=30) galaxyControlReady=true;
    if(request=="none" || !GalaxySafeToken(request,true)) return;
    galaxyCloseRequest=request;
@@ -133,14 +140,18 @@ string GalaxyTradeSnapshot()
    {
       ulong ticket=PositionGetTicket(i);if(ticket==0 || !GalaxyBotPosition()) continue;
       double net=0;bool known=GalaxyPositionNet(net);
+      bool automaticPosition=(ulong)PositionGetInteger(POSITION_MAGIC)==magicEA;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+      automaticPosition=automaticPosition||StrategyOwnPositionSelected();
+#endif
       current="{\"ticket\":\""+IntegerToString((long)ticket)+"\",\"positionId\":\""+IntegerToString(PositionGetInteger(POSITION_IDENTIFIER))+
-         "\",\"kind\":\""+((ulong)PositionGetInteger(POSITION_MAGIC)==magicEA?"traditional":((ulong)PositionGetInteger(POSITION_MAGIC)==GalaxyManualMagic?"manual":"news"))+
+         "\",\"kind\":\""+(automaticPosition?"traditional":((ulong)PositionGetInteger(POSITION_MAGIC)==GalaxyManualMagic?"manual":"news"))+
          "\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+"\",\"volume\":"+DoubleToString(PositionGetDouble(POSITION_VOLUME),8)+",\"net\":"+(known?DoubleToString(net,8):"null")+
          ",\"inProfit\":"+((known && GalaxyCloseProfitAllowed(net,PositionGetDouble(POSITION_PROFIT)))?"true":"false")+"}";break;
    }
    return "{\"version\":3,\"ready\":"+(GalaxyControlFresh()?"true":"false")+",\"holdBreakEven\":"+(galaxyHoldBE?"true":"false")+",\"preferenceRevision\":"+IntegerToString(galaxyPreferenceRevision)+
       ",\"autoPaused\":"+(galaxyAutoPaused?"true":"false")+",\"accountEnabled\":"+(galaxyAccountManual?"true":"false")+
-      ",\"manualExposure\":"+(galaxyManualExposure?"true":"false")+",\"uncertain\":"+(galaxyManualUncertain?"true":"false")+
+      ",\"manualExposure\":"+(galaxyManualExposure?"true":"false")+",\"uncertain\":"+(GalaxyEntryUncertain()?"true":"false")+
       ",\"exposure\":"+((PositionsTotal()>0 || OrdersTotal()>0)?"true":"false")+",\"automationState\":\""+GalaxyAutomationState()+"\""+
       ",\"canBuy\":"+(GalaxyCanOpen(true)?"true":"false")+",\"canSell\":"+(GalaxyCanOpen(false)?"true":"false")+
       ",\"requestedLot\":"+DoubleToString(MathMax(0,galaxyConfiguredLot),8)+",\"stopDistanceUSD\":"+DoubleToString(StopInicialPips*TamanoPipOro,8)+

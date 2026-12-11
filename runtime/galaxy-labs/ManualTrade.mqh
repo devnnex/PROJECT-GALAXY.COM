@@ -5,6 +5,14 @@ double galaxyConfiguredLot=0,galaxyLastVolume=0;
 ulong galaxyLastTicket=0;
 bool galaxyAccountAuto=false,galaxyAccountManual=false,galaxyAutoPaused=false;
 bool galaxyManualExposure=false,galaxyManualUncertain=false,galaxyHadManual=false;
+bool GalaxyEntryUncertain()
+{
+ bool uncertain=galaxyManualUncertain;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+ uncertain=uncertain||StrategyEntryUncertain();
+#endif
+ return uncertain;
+}
 #include "ManualIntent.mqh"
 bool GalaxyManualMagicValid() { return GalaxyManualMagic>0 && GalaxyManualMagic!=magicEA && GalaxyManualMagic!=NewsMagicNumber; }
 bool GalaxyManagedStopPosition()
@@ -41,13 +49,21 @@ void GalaxyManualRefresh()
    {
       if(PositionGetTicket(i)==0) continue;ulong magic=(ulong)PositionGetInteger(POSITION_MAGIC);
       if(magic==GalaxyManualMagic){own=true;if(PositionGetString(POSITION_SYMBOL)==_Symbol&&(PositionGetString(POSITION_COMMENT)==galaxyIntentTag||(galaxyIntentPosition>0&&(ulong)PositionGetInteger(POSITION_IDENTIFIER)==galaxyIntentPosition))){ownVolume=PositionGetDouble(POSITION_VOLUME);ownTicket=(ulong)PositionGetInteger(POSITION_TICKET);}}
-      if(magic!=magicEA && magic!=NewsMagicNumber) galaxyManualExposure=true;
+      bool automaticMagic=magic==magicEA||magic==NewsMagicNumber;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+      automaticMagic=automaticMagic||StrategyMagicOwned(magic);
+#endif
+      if(!automaticMagic) galaxyManualExposure=true;
    }
    for(int i=OrdersTotal()-1;i>=0;i--)
    {
       if(OrderGetTicket(i)==0) continue;ulong magic=(ulong)OrderGetInteger(ORDER_MAGIC);
       if(magic==GalaxyManualMagic) own=true;
-      if(magic!=magicEA && magic!=NewsMagicNumber) galaxyManualExposure=true;
+      bool automaticMagic=magic==magicEA||magic==NewsMagicNumber;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+      automaticMagic=automaticMagic||StrategyMagicOwned(magic);
+#endif
+      if(!automaticMagic) galaxyManualExposure=true;
    }
    if(galaxyManualUncertain&&ownTicket>0&&GalaxyRestoreIntentPosition(ownTicket)&&!galaxyIntentReceiptConfirmed)galaxyIntentReceiptConfirmed=GalaxyConfirmManualReceipt("OPENED",ownVolume,ownTicket);
    if(galaxyManualUncertain && !own && galaxyIntentSeen && galaxyIntentReceiptConfirmed) GalaxyClearIntent();
@@ -83,7 +99,7 @@ bool GalaxyManualQuote(MqlTick &quote)
 bool GalaxyCanOpen(bool buy)
 {
    MqlTick quote;
-   return GalaxyManualEntryGate(galaxyAccountManual && GalaxyManualMagicValid(),GalaxyControlFresh(),PositionsTotal()>0 || OrdersTotal()>0,galaxyManualUncertain,NewsTraditionalAllowed(),HorarioYPermisos(buy),GalaxyManualQuote(quote)) &&
+   return GalaxyManualEntryGate(galaxyAccountManual && GalaxyManualMagicValid(),GalaxyControlFresh(),PositionsTotal()>0 || OrdersTotal()>0,GalaxyEntryUncertain(),NewsTraditionalAllowed(),HorarioYPermisos(buy),GalaxyManualQuote(quote)) &&
       galaxyConfiguredLot>0 &&
       (SpreadMaximoUSD<=0 || quote.ask-quote.bid<=SpreadMaximoUSD);
 }
@@ -99,7 +115,7 @@ void GalaxyCancelAutomaticPending()
 }
 string GalaxyAutomationState()
 {
-   if(galaxyManualUncertain && !galaxyManualExposure)return "VERIFYING";
+   if(GalaxyEntryUncertain() && !galaxyManualExposure)return "VERIFYING";
    if(galaxyManualExposure)return "MANUAL";
    if(galaxyAutoPaused)return "PAUSED";
    if(!galaxyAccountAuto)return "ACCOUNT_PAUSED";
@@ -110,7 +126,7 @@ string GalaxyAutomationState()
 string GalaxyManualSubmit(string request,string action,double cap,long expiry,bool explicitLot=false,double requestedSL=-1,double requestedTP=-1,double requestedTrail=-1)
 {
    bool buy=action=="BUY";if(action!="BUY" && action!="SELL")return "ORDER_REJECTED";
-   if(PositionsTotal()>0 || OrdersTotal()>0 || galaxyManualUncertain)return "EXPOSURE_EXISTS";
+   if(PositionsTotal()>0 || OrdersTotal()>0 || GalaxyEntryUncertain())return "EXPOSURE_EXISTS";
    if(!galaxyAccountManual || !GalaxyManualMagicValid() || !HorarioYPermisos(buy))return "TRADING_UNAVAILABLE";
    if(!NewsTraditionalAllowed())return "NEWS_BLOCKED";
    if(!MathIsValidNumber(cap) || cap<=0 || cap>1000000 || (!explicitLot&&MathAbs(cap-galaxyConfiguredLot)>1e-8))return "LOT_CHANGED";

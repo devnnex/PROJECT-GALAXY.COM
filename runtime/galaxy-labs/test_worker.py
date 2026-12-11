@@ -34,6 +34,73 @@ class WorkerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_strategy_configuration_is_bound_before_first_start_and_updates_without_restart(self):
+        current={**self.job,'strategyId':'liquidity_sweep','strategyRevision':1,'strategyModel':None}
+        self.runtime.process(current)
+        file=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-strategy-control.csv'
+        self.assertEqual(file.read_text(),'1,1000,1060,1234567,0,Deriv-Demo,XAUUSD,11111111-1111-4111-8111-111111111111,1,liquidity_sweep\n')
+        self.beat(entryEnabled=True);self.runtime.process(current);self.run.reset_mock()
+        self.runtime.process({**current,'strategyId':'adaptive_runner','strategyRevision':2})
+        self.assertTrue(file.read_text().endswith(',2,adaptive_runner\n'))
+        self.assertFalse(any(call.args[0][:2]==['systemctl','stop'] for call in self.run.call_args_list))
+
+    def test_invalid_strategy_input_fails_closed_before_credentials_or_start(self):
+        for patch in ({'strategyId':'unknown'},{'strategyRevision':True},{'strategyRevision':-1}):
+            with self.assertRaises(worker.Rejected):self.runtime.process({**self.job,**patch})
+        self.run.assert_not_called()
+
+    def test_protected_owner_handoff_requires_exact_operator_binding(self):
+        current={**self.job,'login':'700001','accountType':'real','server':'DerivSVG-Server'}
+        original=worker.PROTECTED_CONNECTIONS
+        try:
+            worker.PROTECTED_CONNECTIONS={'700001':{key:current[key] for key in ('id','server','accountType')}}
+            self.assertEqual(worker.validate_job(current),current)
+            for patch in ({'id':'33333333-3333-4333-8333-333333333333'}, {'accountType':'demo','server':'Deriv-Demo'}):
+                with self.assertRaises(worker.Rejected):worker.validate_job({**current,**patch})
+            with self.assertRaises(worker.Rejected):worker.validate_job({**current,'login':'700002'})
+        finally:worker.PROTECTED_CONNECTIONS=original
+
+    def test_new_strategy_never_enables_a_legacy_native_terminal(self):
+        current={**self.job,'strategyId':'liquidity_sweep','strategyRevision':1}
+        self.runtime.process(current);self.beat(entryEnabled=True)
+        report=self.runtime.process(current)
+        self.assertEqual(report['messageCode'],'UPDATING_BOT')
+        control=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-control.csv'
+        self.assertIn(',0,',control.read_text())
+
+    def test_validated_model_history_survives_first_initialization_and_missing_artifact(self):
+        from strategy_transport import model_sha
+        model=dict(version=1,policyVersion=1,featureVersion=1,weights=[0]*8,mean=[0]*8,scale=[1]*8,bias=0,trainSamples=200,validationSamples=100)
+        model['sha256']=model_sha(model,'liquidity_sweep')
+        current={**self.job,'strategyId':'liquidity_sweep','strategyRevision':1,'strategyModel':model}
+        self.runtime.process(current)
+        self.beat(strategyControlVersion=1)
+        self.runtime.process({**current,'strategyModel':None})
+        model_path=self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-strategy-model.csv'
+        self.assertEqual(model_path.read_text(),'INVALID\n')
+
+    def test_strategy_heartbeat_fields_are_projected_without_extra_private_fields(self):
+        self.beat(strategyControlVersion=1,activeStrategyId='ranges',activeStrategyRevision=0,strategyStatus='pending',
+            strategySignal=None,strategyLearning={'state':'collecting','version':None,'samples':2,'validationSamples':0},password='never')
+        report=self.runtime.heartbeat(self.job)
+        self.assertEqual(report['activeStrategyId'],'ranges');self.assertEqual(report['strategyStatus'],'pending')
+        self.assertNotIn('password',report)
+
+    def test_observation_forwarding_is_identity_bound_idempotent_and_costs_not_invented(self):
+        current={**self.job,'strategyId':'liquidity_sweep','strategyRevision':1}
+        self.runtime.process(current);self.beat()
+        event={'id':'sample-1','groupId':'sweep-BUY-1','at':950,'resolvedAt':999,'strategyId':'liquidity_sweep',
+               'policyVersion':1,'features':[.8,.2,.1,.1,.01,1,0,1],'label':1,'netReturnR':None,'reason':'TP'}
+        folder=self.root/'slots/slot-1/terminal/MQL5/Files';snapshot=folder/'galaxy-strategy-observations.json'
+        proof={**self.heartbeat,'schema':1,'events':[event]};snapshot.write_text(json.dumps(proof))
+        import os
+        os.utime(snapshot,(1000,1000));send=Mock(return_value={'accepted':True})
+        self.assertTrue(self.runtime.publish_strategy_samples(current,self.runtime.heartbeat(current),send))
+        self.assertIsNone(send.call_args.args[0]['samples'][0]['netReturnR'])
+        self.assertTrue(self.runtime.publish_strategy_samples(current,self.runtime.heartbeat(current),send));self.assertEqual(send.call_count,1)
+        proof['server']='OtherBroker';snapshot.write_text(json.dumps(proof));os.utime(snapshot,(1000,1000))
+        self.assertFalse(self.runtime.publish_strategy_samples(current,self.runtime.heartbeat(current),send));self.assertEqual(send.call_count,1)
+
     def test_multibroker_presets_bind_server_symbol_and_native_mode(self):
         for broker,server,symbol in [('ftmo','FTMO-Server3','XAUUSD'),('eightcap','Eightcap-Demo','XAUUSD.r'),('fundingpips','FundingPips-Demo','GOLD'),('vantage','VantageInternational-Demo','GOLD.pro'),('other','OtherBroker-Live','XAUUSDm')]:
             current=dict(self.job,broker=broker,server=server,symbol=symbol)

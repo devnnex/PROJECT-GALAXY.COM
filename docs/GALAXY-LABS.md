@@ -153,3 +153,5 @@ Reanudar libera el bloqueo conjunto y las pausas individuales de las cuentas vig
 La migración `20261210020000_galaxy_labs_global_pause.sql` mantiene su tabla con RLS y sin acceso directo de miembros. Las pruebas verifican identidad, control de versiones, alcance demo/real, incorporación durante la pausa, bloqueo de reanudación individual, vencimientos y confirmación nativa. No se necesita cambiar ni recompilar el EA para usar el control.
 
 Las conexiones múltiples y la mesa de operaciones se describen en [Galaxy Labs Fleet](GALAXY-LABS-FLEET.md).
+
+El selector por cuenta, Liquidity Sweep y Runner adaptativo se describen en [Estrategias de Galaxy Labs](GALAXY-LABS-STRATEGIES.md).

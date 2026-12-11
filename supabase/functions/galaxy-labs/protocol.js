@@ -1,4 +1,5 @@
 import {brokerConnection} from './brokers.js';
+import {strategyIds,validateStrategySamples,validateStrategyModel,validateStrategyHeartbeat} from './strategies.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const workerStatuses=new Set(['provisioning','active','paused','error','reconnecting','disconnected']);
 const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','ACCOUNT_TYPE_MISMATCH','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING','RESOURCE_BUSY','CREDENTIALS_LOCKED']);
@@ -7,10 +8,19 @@ const fail=(code)=>{throw new Error(code);};
 for(const code of ['LOT_SIZE_INVALID','LOT_SIZE_UNSUPPORTED','UPDATING_BOT'])messageCodes.add(code);
 for(const code of ['INVALID_LOT_SIZE','LOT_SIZE_UNSUPPORTED'])MEMBER_ERRORS.add(code);
 for(const code of ['GLOBAL_PAUSED','STATE_CHANGED','ACCOUNT_LIMIT_REACHED','INVALID_SERVER'])MEMBER_ERRORS.add(code);
+MEMBER_ERRORS.add('STRATEGY_UNSUPPORTED');
+MEMBER_ERRORS.add('OWNER_ACCOUNT_PROTECTED');
 
 export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  const action=input.action;
+ if(action==='set-strategies'){
+  if(!uuid.test(input.requestId||'')||!strategyIds.includes(input.strategyId)||!Array.isArray(input.targets)||input.targets.length<1||input.targets.length>12)fail('INVALID_REQUEST');
+  const seen=new Set();const targets=input.targets.map(target=>{
+   if(!target||!uuid.test(target.connectionId||'')||!Number.isSafeInteger(target.revision)||target.revision<0||seen.has(target.connectionId.toLowerCase()))fail('INVALID_REQUEST');
+   seen.add(target.connectionId.toLowerCase());return {connectionId:target.connectionId,revision:target.revision};
+  });return {action,requestId:input.requestId,strategyId:input.strategyId,targets};
+ }
  if(action==='admin-global-pause'){
   if(typeof input.paused!=='boolean'||!Number.isSafeInteger(input.revision)||input.revision<0)fail('INVALID_REQUEST');
   return {action,paused:input.paused,revision:input.revision};
@@ -57,6 +67,14 @@ export function validateMemberInput(input){
 export function validateWorkerInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
  if(input.action==='worker-poll')return {action:input.action};
+ if(input.action==='worker-strategy-training'||input.action==='worker-strategy-model'){
+  if(!strategyIds.slice(1).includes(input.strategyId))fail('INVALID_REQUEST');
+  return {action:input.action,strategyId:input.strategyId,...(input.action==='worker-strategy-model'?{model:validateStrategyModel(input.model)}:{})};
+ }
+ if(input.action==='worker-strategy-samples'){
+  if(!uuid.test(input.id||'')||!uuid.test(input.leaseToken||'')||!Number.isSafeInteger(input.version)||input.version<1)fail('INVALID_REQUEST');
+  return {action:input.action,id:input.id,version:input.version,leaseToken:input.leaseToken,samples:validateStrategySamples(input.samples)};
+ }
  if(input.action==='worker-analytics'){
   const proof=validateWorkerInput({...input,action:'worker-report',status:'active',messageCode:'ACTIVE'});
   return {action:input.action,id:proof.id,version:proof.version,leaseToken:proof.leaseToken,heartbeat:proof.heartbeat,analytics:validateAnalyticsInput(input.analytics)};
@@ -68,6 +86,7 @@ export function validateWorkerInput(input){
   const source=input.heartbeat;
   if(!source||typeof source!=='object'||Array.isArray(source))fail('INVALID_REQUEST');
   heartbeat={};
+  Object.assign(heartbeat,validateStrategyHeartbeat(source));
   for(const key of ['login','server','symbol']){
    if(typeof source[key]!=='string'||source[key].length>100)fail('INVALID_REQUEST');
    heartbeat[key]=source[key];

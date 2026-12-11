@@ -84,7 +84,14 @@ export function validateMacroSync(body, now = Date.now()) {
        if(!Array.isArray(c.positions)||c.positions.length>16||!['fixed','legacy'].includes(c.exitMode)||typeof r.server!=='string'||!/^[A-Za-z][A-Za-z0-9 ._-]{2,79}$/.test(r.server)||typeof r.symbol!=='string'||!/^(XAUUSD|GOLD)[A-Za-z0-9._-]{0,12}$/i.test(r.symbol))throw Error('INVALID_REQUEST');
        c.positions=c.positions.map(p=>{
         if(!p||!/^[1-9][0-9]{0,19}$/.test(p.ticket||'')||!/^[1-9][0-9]{0,19}$/.test(p.positionId||'')||!['BUY','SELL'].includes(p.side)||typeof p.breakEvenArmed!=='boolean'||!['volume','entry','sl','tp'].every(k=>typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]>=0&&p[k]<=1e12)||p.volume<=0||p.entry<=0||(p.net!==null&&(typeof p.net!=='number'||!Number.isFinite(p.net)||Math.abs(p.net)>1e12)))throw Error('INVALID_REQUEST');
-        return select(p,['ticket','positionId','side','volume','entry','sl','tp','net','breakEvenArmed']);
+        const position=select(p,['ticket','positionId','side','volume','entry','sl','tp','net','breakEvenArmed']);
+        if(p.strategyId!==undefined){
+         if(!['liquidity_sweep','adaptive_runner'].includes(p.strategyId)||p.exitPolicy!==(p.strategyId==='liquidity_sweep'?'sweep_v1':'runner_v1')
+           ||(p.modelVersion!==null&&(!Number.isSafeInteger(p.modelVersion)||p.modelVersion<1))
+           ||!Number.isFinite(p.initialR)||p.initialR<=0||p.initialR>1000000||typeof p.manualManagement!=='boolean')throw Error('INVALID_REQUEST');
+         Object.assign(position,select(p,['strategyId','exitPolicy','modelVersion','initialR','manualManagement']));
+        }
+        return position;
        });
       }
       r.tradeControl=c;

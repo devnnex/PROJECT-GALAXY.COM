@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 const adapter=(await readFile(new URL('../runtime/galaxy-labs/prepare-build.mjs',import.meta.url))).toString('base64');
 const exitPolicy=(await readFile(new URL('../runtime/galaxy-labs/StrategyExitPolicy.mqh',import.meta.url))).toString('base64');
-const fleetHeaders=Object.fromEntries(await Promise.all(['FleetPolicy.mqh','FleetTrade.mqh','ManualIntent.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/galaxy-labs/'+name,import.meta.url))).toString('base64')])));
+const fleetHeaders=Object.fromEntries(await Promise.all(['FleetPolicy.mqh','FleetTrade.mqh','ManualIntent.mqh','StrategyPolicy.mqh','StrategyLearning.mqh','StrategyEngine.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/galaxy-labs/'+name,import.meta.url))).toString('base64')])));
 const accountAnalytics=(await readFile(new URL('../runtime/galaxy-labs/AccountAnalytics.mqh',import.meta.url))).toString('base64');
 const newsHeaders=Object.fromEntries(await Promise.all(['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/macro-news/'+name,import.meta.url))).toString('base64')])));
 const program=`import {readFile,writeFile,mkdir} from 'node:fs/promises';

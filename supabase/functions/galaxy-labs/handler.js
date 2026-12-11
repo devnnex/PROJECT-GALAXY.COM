@@ -15,12 +15,15 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
   if(request.method!=='POST')return error('INVALID_REQUEST',405);
   let raw;
   try{raw=await readBoundedJson(request,131072);}catch(failure){return error(failure.message==='BODY_TOO_LARGE'?'INVALID_REQUEST': 'INVALID_REQUEST',failure.message==='BODY_TOO_LARGE'?413:400);}
-  if(raw?.action!=='worker-analytics'&&new TextEncoder().encode(JSON.stringify(raw)).byteLength>8192)return error('INVALID_REQUEST',413);
+  if(!['worker-analytics','worker-report','worker-strategy-samples','worker-strategy-model'].includes(raw?.action)&&new TextEncoder().encode(JSON.stringify(raw)).byteLength>8192)return error('INVALID_REQUEST',413);
   try{
    if(typeof raw?.action==='string'&&raw.action.startsWith('worker-')){
     if(!await workerAuthorized(request.headers.get('x-galaxy-labs-worker')||'',workerToken?.()||'',cryptoApi))return error('AUTH_REQUIRED',401);
     const input=validateWorkerInput(raw);
     if(input.action==='worker-poll')return json(await adminRpc('claim_galaxy_lab_jobs',{}));
+    if(input.action==='worker-strategy-samples')return json(await adminRpc('ingest_galaxy_strategy_samples',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,p_samples:input.samples}));
+    if(input.action==='worker-strategy-training')return json(await adminRpc('get_galaxy_strategy_training',{p_strategy:input.strategyId}));
+    if(input.action==='worker-strategy-model')return json(await adminRpc('publish_galaxy_strategy_model',{p_strategy:input.strategyId,p_model:input.model}));
     if(input.action==='worker-analytics')return json(await adminRpc('ingest_galaxy_lab_analytics',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,p_heartbeat:input.heartbeat,p_analytics:input.analytics}));
     return json(await adminRpc('report_galaxy_lab',{p_id:input.id,p_version:input.version,p_lease_token:input.leaseToken,
      p_status:input.status,p_message_code:input.messageCode,p_heartbeat:input.heartbeat,p_credentials_removed:input.credentialsRemoved}));
@@ -30,6 +33,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    try{profile=await authenticate(authorization);}catch{return error('AUTH_REQUIRED',401);}
    if(!profile||profile.status!=='ACTIVE'||profile.isGuest===true||profile.is_guest===true)return error('ACCESS_DENIED',403);
    const input=validateMemberInput(raw);
+   if(input.action==='set-strategies')return json(await userRpc(authorization,'set_galaxy_lab_strategies',{p_request_id:input.requestId,p_strategy:input.strategyId,p_targets:input.targets}),202);
    if(input.action==='status')return json(await userRpc(authorization,'get_galaxy_labs',{}));
    if(input.action==='set-lot-size')return json(await userRpc(authorization,'set_galaxy_lab_lot',{p_connection_id:input.connectionId,p_lot_size:input.lotSize}),202);
    // Admin authorization is checked against auth.users inside each user-JWT RPC.
@@ -58,7 +62,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    return json(await userRpc(authorization,'request_galaxy_lab_action',{p_connection_id:input.connectionId,p_action:input.action}),202);
   }catch(failure){
    const code=MEMBER_ERRORS.has(failure?.message)?failure.message:'SERVICE_UNAVAILABLE';
-   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED','GLOBAL_PAUSED','STATE_CHANGED','ACCOUNT_LIMIT_REACHED'].includes(code)?409:
+   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED','GLOBAL_PAUSED','STATE_CHANGED','ACCOUNT_LIMIT_REACHED','STRATEGY_UNSUPPORTED','OWNER_ACCOUNT_PROTECTED'].includes(code)?409:
     code==='RATE_LIMITED'?429:code==='ACCESS_DENIED'?403:code==='AUTH_REQUIRED'?401:code==='CONNECTION_NOT_FOUND'?404:
     code==='WORKER_OFFLINE'||code==='SERVICE_UNAVAILABLE'?503:400;
    return error(code,status);

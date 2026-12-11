@@ -40,6 +40,10 @@ install -d -m 700 /srv/apps/galaxy-labs/template/config /srv/apps/galaxy-labs/te
 install -m 600 /srv/apps/mt5/demo/terminal/config/servers.dat /srv/apps/galaxy-labs/template/config/servers.dat
 install -m 600 "$stage/GalaxyLabs.ex5" /srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5
 install -m 755 "$stage/worker.py" /usr/local/libexec/galaxy-labs-worker
+install -m 644 "$stage/strategy_transport.py" /usr/local/libexec/strategy_transport.py
+install -m 755 "$stage/strategy_learning.py" /usr/local/libexec/galaxy-strategy-learning.py
+install -m 644 "$stage/strategy-learning.service" /etc/systemd/system/galaxy-strategy-learning.service
+install -m 644 "$stage/strategy-learning.timer" /etc/systemd/system/galaxy-strategy-learning.timer
 for slot in $(seq 1 12); do
     user=galaxy-lab-$slot
     folder=/srv/apps/galaxy-labs/slot-$slot
@@ -174,5 +178,6 @@ WantedBy=multi-user.target
 UNIT
 install -m 755 "$stage/reset.py" /usr/local/libexec/galaxy-labs-reset
 systemctl daemon-reload
+systemctl enable --now galaxy-strategy-learning.timer
 systemd-analyze verify /etc/systemd/system/galaxy-labs-terminal@.service /etc/systemd/system/galaxy-labs-display@.service /etc/systemd/system/galaxy-labs-worker.service
 echo 'Galaxy Labs provisioned; owner terminals untouched, worker not started until Edge deployment.'

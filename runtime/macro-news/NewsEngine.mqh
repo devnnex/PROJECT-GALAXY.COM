@@ -115,6 +115,9 @@ bool NewsFamilyEnabled(string family)
 bool NewsOwnPosition(ulong originalMagic)
 {
    if(PositionGetString(POSITION_SYMBOL)!=_Symbol) return false;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+   if(originalMagic==magicEA&&StrategyOwnPositionSelected())return true; // Existing pre-news CLOSE protection only.
+#endif
    return (ulong)PositionGetInteger(POSITION_MAGIC)==originalMagic || (originalMagic==magicEA && GalaxyManagedStopPosition());
 }
 

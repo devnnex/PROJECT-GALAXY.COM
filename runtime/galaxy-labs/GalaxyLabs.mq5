@@ -1,4 +1,11 @@
 // Galaxy Labs community-only runtime. The original strategy is a private build dependency.
+#define GALAXY_LIQUIDITY_RUNTIME
+bool StrategyOwnPositionSelected();
+bool StrategyMagicOwned(ulong magic);
+bool StrategyEntryUncertain();
+void StrategyLoadScopeState();
+bool StrategyRangesAllowed();
+string StrategyPositionFieldsSelected();
 bool GalaxyTradingSymbolAllowed();
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
@@ -64,7 +71,7 @@ bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop)
 {
    // Recheck the chosen volume after the search, immediately before order submission.
-   return GalaxyTradeEntryAllowed() && NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
+   return StrategyRangesAllowed() && GalaxyTradeEntryAllowed() && NewsTraditionalAllowed() && (!LabsUsesRealUsdPolicy() || LabsAcceptLot(type,lots,price,stop)) && NewsTraditionalAllowed();
 }
 
 bool NewsOriginalRisk(double lots,double price,double stop)
@@ -72,7 +79,7 @@ bool NewsOriginalRisk(double lots,double price,double stop)
    return LabsAcceptLot(ORDER_TYPE_BUY,lots,price,stop);
 }
 bool NewsOriginalSideRisk(ENUM_ORDER_TYPE type,double lots,double price,double stop) { return LabsAcceptLot(type,lots,price,stop); }
-bool NewsExecutionAuthorized() { return LabsEntryEnabled() && GalaxyAutomaticAllowed(); }
+bool NewsExecutionAuthorized() { return LabsEntryEnabled() && GalaxyAutomaticAllowed() && StrategyRangesAllowed(); }
 bool NewsOriginalMargin(double margin)
 {
    double available=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
@@ -221,6 +228,8 @@ bool LabsAnalytics()
    return true;
 }
 
+#include "StrategyEngine.mqh"
+
 void LabsHeartbeat()
 {
    double referenceCapital=0,referenceLot=0;
@@ -249,7 +258,7 @@ void LabsHeartbeat()
       ",\"realReferenceLot\":"+(referenceLot>0?DoubleToString(referenceLot,8):"null")+
       ",\"realReferenceMoveUSD\":"+(StopInicialPips*TamanoPipOro>0?DoubleToString(StopInicialPips*TamanoPipOro,8):"null")+
       ",\"positions\":"+IntegerToString(PositionsTotal())+
-      ",\"orders\":"+IntegerToString(OrdersTotal())+"}";
+      ",\"orders\":"+IntegerToString(OrdersTotal())+StrategySnapshotFields()+"}";
    int file=FileOpen("galaxy-labs-heartbeat.tmp",FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);
    if(file==INVALID_HANDLE) return;
    FileWriteString(file,text);
@@ -283,7 +292,7 @@ void OnTimer()
    static datetime last=0;if(last==TimeGMT())return;last=TimeGMT();
    LabsReadControl();
    LabsInitialize();
-   if(labsInitialized && LabsIdentity()) { GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed()); }
+   if(labsInitialized && LabsIdentity()) { GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());StrategyPulse(LabsEntryEnabled());NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed() && StrategyRangesAllowed()); }
    if(!LabsEntryEnabled()) labsWasEnabled=false;
    if(labsInitialized && (TimeGMT()-labsAnalyticsLast>=30 || labsAnalyticsVersion!=labsCommandVersion)) LabsAnalytics();
    LabsHeartbeat();
@@ -293,9 +302,10 @@ void OnTick()
 {
    if(!labsInitialized || !LabsIdentity()) return;
    GalaxyTradePulse(labsLotSize>0.0?labsLotSize:LoteDeseado,LabsEntryEnabled(),LabsManualAllowed());
+   StrategyPulse(LabsEntryEnabled());
    NewsManageOnTick();
-   NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed());
-   bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed() && GalaxyTradeEntryAllowed();
+   NewsPulse(magicEA,(labsLotSize>0.0?labsLotSize:LoteDeseado),LabsEntryEnabled() && GalaxyAutomaticAllowed() && StrategyRangesAllowed());
+   bool enabled=LabsEntryEnabled() && NewsTraditionalAllowed() && GalaxyTradeEntryAllowed() && StrategyRangesAllowed();
    if(enabled && !labsWasEnabled) ultimaBarra=0;
    labsWasEnabled=enabled;
    if(enabled) { LabsRequestedLot=(labsLotSize>0.0 ? labsLotSize : LoteDeseado); GalaxyOriginalOnTick(); }
@@ -304,7 +314,7 @@ void OnTick()
 
 void OnTradeTransaction(const MqlTradeTransaction &transaction,const MqlTradeRequest &request,const MqlTradeResult &result)
 {
-   if(labsInitialized && LabsIdentity() && transaction.symbol==_Symbol) NewsOnTradeTransaction(transaction);
+   if(labsInitialized && LabsIdentity() && transaction.symbol==_Symbol) {StrategyOnTradeTransaction(transaction);NewsOnTradeTransaction(transaction);}
 }
 
 void OnDeinit(const int reason)

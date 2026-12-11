@@ -5,6 +5,13 @@ vi.mock('../src/services/supabase', () => ({ supabase: { functions: { invoke: ba
 const { galaxyLabs, labsConnectionState, labsRemainingSeconds, canManageLabs } = await import('../src/services/galaxy-labs');
 const ready = () => ({ capacity: 2, occupied: 0, available: 2, workerOnline: true, connection: null, canAdmin: false, serverNow: new Date().toISOString() });
 
+it('explains an already VPS-managed account without mislabeling its valid MT5 number',async()=>{
+ backend.getSession.mockResolvedValue({data:{session:{access_token:'fixture'}}});
+ backend.invoke.mockResolvedValue({error:{context:{json:async()=>({error:'OWNER_ACCOUNT_PROTECTED'})}}});
+ await expect(galaxyLabs.connect({login:'5993960',password:'fixture-secret',consent:true,accountType:'demo'})).rejects.toThrow('ya está administrada en el VPS');
+ expect(backend.invoke.mock.calls[0][1].body.login).toBe('5993960');
+});
+
 it('sends one global command with its revision and retains only verified progress fields',async()=>{
  backend.getSession.mockResolvedValue({ data:{session:{access_token:'member-session'}} });
  const control={paused:true,revision:1,updatedAt:new Date().toISOString(),total:2,confirmed:1,pending:1,excluded:0,secret:'never-retain'};
@@ -204,7 +211,7 @@ it('fails closed on denied or malformed administrator responses and strips secre
   }
   backend.invoke.mockResolvedValue({ data: { ...ready(), occupied: 1, available: 1, canAdmin: true, adminConnections: [{ id: 'specific-id', email: 'member@example.com', password: 'private-fixture', credentials: { secret: 'private-fixture' } }] } });
   const response = await galaxyLabs.adminStatus();
-  expect(response.adminConnections).toEqual([{ id: 'specific-id', email: 'member@example.com' }]);
+  expect(response.adminConnections).toEqual([{ id: 'specific-id', email: 'member@example.com', strategyId: 'ranges', strategyRevision: 0, activeStrategyId: null, activeStrategyRevision: null, strategySupported: false, strategyStatus: 'stale', strategySignal: null, strategyLearning: null }]);
   expect(JSON.stringify(response)).not.toContain('private-fixture');
 });
 

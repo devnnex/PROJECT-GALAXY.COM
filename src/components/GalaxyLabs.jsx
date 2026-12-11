@@ -4,6 +4,7 @@ import GalaxyLabsAnalyticsWorkspace from './GalaxyLabsAnalyticsWorkspace';
 import GalaxyLaboratoryArt from './GalaxyLaboratoryArt';
 import LabsCredentialCorrection from './LabsCredentialCorrection';
 import LabsLotSize from './LabsLotSize';
+import LabsStrategySelector from './LabsStrategySelector';
 import TradeManagement from './TradeManagement';
 import LabsRealRiskRules from './LabsRealRiskRules';
 import MacroNewsDashboard from './MacroNewsDashboard';
@@ -139,7 +140,7 @@ export function LabsConnectForm({ state, loading, stale, busy, onConnect = () =>
 }
 
 export function LabsAccountPanel({ state, loading, stale, busy, onConnect, onAction, onRefresh, accountKey, now }) {
-  if (state?.connection) return <LabsConnectionCard state={state} busy={busy} stale={stale} onAction={onAction} now={now} />;
+  if (state?.connection) return <LabsConnectionCard state={state} busy={busy} stale={stale} onAction={onAction} now={now} accountKey={accountKey} />;
   if (!loading && !stale && hasLabsCapacity(state) && state.available === 0) return <section className="gl-connect-card gl-full-card" aria-labelledby="gl-full-title">
     <div className="gl-section-icon"><FlaskConical size={25} /></div>
     <div className="gl-card-eyebrow">TODOS LOS CUPOS ESTÁN OCUPADOS</div>
@@ -153,7 +154,7 @@ export function LabsAccountPanel({ state, loading, stale, busy, onConnect, onAct
   return <LabsConnectForm key={accountKey} state={state} loading={loading} stale={stale} busy={busy} onConnect={onConnect} />;
 }
 
-export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, now = Date.now() }) {
+export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, now = Date.now(), accountKey }) {
   const [tradeMode,setTradeMode]=useState('');
   const connection = state.connection;
   const presentation = stale ? { key: 'reconnecting', label: 'Actualizando tu conexión', detail: 'No pudimos verificar el estado actual. Conservamos tu conexión mientras recuperamos la información.', tone: 'pending' } : tradePresentation(labsConnectionState(state, now),tradeMode);
@@ -183,6 +184,7 @@ export function LabsConnectionCard({ state, busy, stale, onAction = () => {}, no
     <LabsCountdown connection={connection} now={now} stale={stale} />
     {real && <details className="gl-settings-disclosure"><summary><ShieldCheck size={16} />Reglas de riesgo de tu cuenta real</summary><LabsRealRiskRules connection={connection} fresh={!stale && state.workerOnline && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000} /></details>}
     {(connection.lastHeartbeatAt || connection.lotSizeSupported === true) && <details className="gl-settings-disclosure" open={connection.messageCode === 'LOT_SIZE_INVALID' || undefined}><summary><Cog size={16} />Configurar lotaje del bot</summary><LabsLotSize connection={connection} enabled={connection.desiredState !== 'disconnected' && (verified || !stale && state.workerOnline && connection.messageCode === 'LOT_SIZE_INVALID' && Math.abs(now - Date.parse(connection.lastHeartbeatAt)) <= 30_000)} busy={busy} onSubmit={(payload) => onAction('setLotSize', payload)} /></details>}
+    <LabsStrategySelector connection={connection} userId={accountKey} stale={stale} busy={busy} now={now} />
     <TradeManagement scope={connection.id} admin={state.canAdmin===true} onMode={setTradeMode}/>
     {problem && <p className="gl-availability-note" role="status">{problem}</p>}
     <div className="gl-verification-steps" aria-label="Preparación del bot">{[['Solicitud registrada', true], ['Cuenta y estrategia verificadas', verified], ['Ejecución en el servidor', presentation.key === 'active']].map(([label, done], index) => <span key={label} className={done ? 'done' : ''}><i>{done ? <Check size={12} /> : index + 1}</i>{label}</span>)}</div>
@@ -304,7 +306,9 @@ export default function GalaxyLabs({ user }) {
       onError: () => { if (!pending.current) { setStale(true); setAdminStale(true); setAdminState(null); setLoading(false); } },
     });
     watcher.current = resource;
-    return () => { alive.current = false; revision.current++; resource.stop(); };
+    const strategiesChanged = () => resource.refresh();
+    window.addEventListener('galaxy:labs-strategies-changed', strategiesChanged);
+    return () => { alive.current = false; revision.current++; resource.stop(); window.removeEventListener('galaxy:labs-strategies-changed', strategiesChanged); };
   }, [user?.id, user?.email]);
   const action = async (name, payload, target = currentConnection) => {
     if (pending.current) return;

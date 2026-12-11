@@ -1,6 +1,6 @@
 # Galaxy Labs: Liquidity Sweep y Runner adaptativo
 
-Estado: diseño propuesto, pendiente de aprobación. No se han implementado ni publicado estas estrategias ni el selector.
+Estado: diseño aprobado por el usuario el 11 de diciembre de 2026 e implementado. La instalación del EA en cuentas existentes espera a que terminen sus posiciones y órdenes.
 
 ## Intención y decisiones del usuario
 

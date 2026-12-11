@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Seven-slot isolated runtime controller. No inbound listener or credential logging."""
+"""Isolated account runtime controller. No inbound listener or credential logging."""
 import base64
 import configparser
 from concurrent.futures import ThreadPoolExecutor
@@ -18,16 +18,22 @@ import threading
 import time
 import urllib.request
 import uuid
+from strategy_transport import strategy_settings,build_control,model_wire,sanitize_events
 
 ACCOUNT_TYPES = {'demo':('Deriv-Demo',0),'real':('DerivSVG-Server',2)}
 MAX_SLOTS = 12
 OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','').split(',')))
+try:
+    PROTECTED_CONNECTIONS = json.loads(os.environ.get('GALAXY_LABS_PROTECTED_CONNECTIONS','{}'))
+except ValueError:
+    PROTECTED_CONNECTIONS = {}
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
 HEARTBEAT_FIELDS = FLAGS+('login','server','mode','symbol','period','entryEnabled',
                          'commandVersion','positions','orders','lotControlVersion','lotSize','lotSizeValid','volumeMin','volumeMax','volumeStep',
                          'riskPolicyVersion','realUsdRiskPolicy','accountCurrency','realCapitalReady',
-                         'realMinimumCapital','realReferenceLot','realReferenceMoveUSD')
+                         'realMinimumCapital','realReferenceLot','realReferenceMoveUSD',
+                         'strategyControlVersion','activeStrategyId','activeStrategyRevision','strategyStatus','strategySignal','strategyLearning')
 ANALYTICS_MONEY = ('netProfit','grossProfit','grossLoss','commission','swap','fees')
 ANALYTICS_COUNTS = ('closedTrades','winningTrades','losingTrades','breakevenTrades')
 
@@ -70,8 +76,12 @@ def validate_job(job):
         except (ValueError,TypeError,KeyError,AttributeError):
             raise Rejected('WORKER_ERROR') from None
     login=job.get('login')
-    if not isinstance(login,str) or not re.fullmatch(r'[1-9][0-9]{0,17}',login) or login in OWNER_LOGINS:
+    if not isinstance(login,str) or not re.fullmatch(r'[1-9][0-9]{0,17}',login):
         raise Rejected('IDENTITY_MISMATCH')
+    if login in OWNER_LOGINS:
+        binding=PROTECTED_CONNECTIONS.get(login) if isinstance(PROTECTED_CONNECTIONS,dict) else None
+        if (not isinstance(binding,dict) or any(binding.get(key)!=job.get(key) for key in ('id','server','accountType'))):
+            raise Rejected('IDENTITY_MISMATCH')
     if not isinstance(job.get('accountType'),str) or job['accountType'] not in ACCOUNT_TYPES:
         raise Rejected('ACCOUNT_TYPE_MISMATCH')
     broker=job.get('broker','deriv')
@@ -94,6 +104,8 @@ def validate_job(job):
         raise Rejected('LOT_SIZE_INVALID')
     if job['desiredState']!='disconnected' and not isinstance(job.get('encryptedPassword'),str):
         raise Rejected('AUTH_FAILED')
+    try:strategy_settings(job)
+    except ValueError:raise Rejected('WORKER_ERROR') from None
     return job
 
 
@@ -248,11 +260,57 @@ class Runtime:
         deadline=expiration(job)
         enabled=enabled and (deadline is None or now<deadline)
         valid_until=int(min(now+60,deadline)) if enabled and deadline is not None else int(now)+60
+        self.strategy_command(job)
         # Disabled commands must remain readable after expiry so pause/disconnect
         # can acknowledge a newer command version while stop management continues.
         atomic_write(files/'galaxy-labs-control.csv',
                      f"{job['version']},{1 if enabled else 0},{valid_until},{format(job['lotSize'],'.8f') if job.get('lotSize') is not None else 'auto'}\n",
                      self.owner_resolver(job['slot']))
+
+    def strategy_command(self,job):
+        """Publish bounded numeric policy before its fresh identity-bound selection."""
+        _,files=self.paths(job['slot']);account_owner=self.owner_resolver(job['slot'])
+        strategy,_=strategy_settings(job);artifact=job.get('strategyModel')
+        model_path=files/'galaxy-strategy-model.csv'
+        history_path=self.state_root/f"slot-{job['slot']}-strategy-models.json"
+        try:state=read_json(history_path)
+        except FileNotFoundError:state={}
+        history=state.get('models',{}) if state.get('id')==job['id'] else {}
+        if not isinstance(history,dict):history={}
+        if artifact is not None and strategy!='ranges':
+            try:
+                wire=model_wire(artifact,strategy)
+                atomic_write(model_path,wire,account_owner)
+                if history.get(strategy)!=artifact['version']:
+                    history[strategy]=artifact['version']
+                    atomic_write(history_path,json.dumps({'id':job['id'],'models':history},separators=(',',':')))
+            except (ValueError,TypeError,KeyError):atomic_write(model_path,'INVALID\n',account_owner)
+        elif strategy!='ranges' and history.get(strategy):
+            # Losing an already validated artifact cannot silently downgrade to technical-only entries.
+            atomic_write(model_path,'INVALID\n',account_owner)
+        else:
+            if model_path.is_symlink():raise Rejected('WORKER_ERROR')
+            model_path.unlink(missing_ok=True)
+        atomic_write(files/'galaxy-strategy-control.csv',build_control(job,self.clock()),account_owner)
+
+    def publish_strategy_samples(self,job,heartbeat,sender):
+        if not isinstance(heartbeat,dict) or self.heartbeat_error(job,heartbeat):return False
+        _,files=self.paths(job['slot']);path=files/'galaxy-strategy-observations.json'
+        try:
+            if not -2<=self.clock()-path.stat().st_mtime<=90:return False
+            source=read_json(path,131072)
+            if not isinstance(source,dict) or type(source.get('schema')) is not int or source['schema']!=1:return False
+            if any(source.get(key)!=heartbeat.get(key) for key in ('login','mode','server','symbol','commandVersion')):return False
+            events=sanitize_events(source.get('events'))
+            if not events:return True
+            digest=hashlib.sha256(json.dumps(events,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+            state=read_json(self.state_path(job['slot']))
+            if state.get('id')!=job['id']:return False
+            if state.get('strategyObservationsDigest')==digest:return True
+            result=sender(dict(action='worker-strategy-samples',id=job['id'],version=job['version'],leaseToken=job['leaseToken'],samples=events))
+            if not isinstance(result,dict) or result.get('accepted') is not True:return False
+            state['strategyObservationsDigest']=digest;self.save(job['slot'],state);return True
+        except (OSError,ValueError,TypeError,KeyError,Rejected):return False
 
     def report(self,job,status,code,heartbeat=None,**extra):
         result=dict(action='worker-report',id=job['id'],version=job['version'],leaseToken=job['leaseToken'],
@@ -592,6 +650,9 @@ class Runtime:
             self.command(job,False)
             status='reconnecting' if error=='CONNECTION_LOST' else 'error'
             return self.report(job,status,error,heartbeat)
+        if job.get('strategyId','ranges')!='ranges' and (type(heartbeat.get('strategyControlVersion')) is not int or heartbeat['strategyControlVersion']!=1):
+            self.command(job,False)
+            return self.report(job,'provisioning','UPDATING_BOT',heartbeat)
         if heartbeat.get('lotControlVersion')==1:
             lot=job.get('lotSize')
             if heartbeat.get('commandVersion')!=job['version'] or heartbeat.get('lotSize')!=lot:
@@ -652,6 +713,9 @@ def execute_job(runtime,api,job):
     """One slot owns its files until its report and telemetry delivery complete."""
     try:
         report=runtime.process(job)
+        if report.get('status') in ('active','paused'):
+            try:runtime.publish_strategy_samples(job,report.get('heartbeat'),api.call)
+            except Exception:print('Galaxy Labs: strategy observations delivery pending.',file=sys.stderr,flush=True)
         result=api.call(report)
         if result.get('accepted') is False and job['desiredState']!='disconnected':
             runtime.command(job,False)

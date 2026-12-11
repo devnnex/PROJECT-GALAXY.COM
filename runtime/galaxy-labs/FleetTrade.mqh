@@ -71,7 +71,11 @@ string GalaxyApplyOverride(ulong ticket)
  double advance=row.buy?close-row.entry:row.entry-close;
  if(row.slDistance>0){double candidate=PrecioAlTick(row.buy?row.entry-row.slDistance:row.entry+row.slDistance,row.buy);if(FleetBetterStop(row.buy,desired,candidate,tick))desired=candidate;}
  ulong magic=(ulong)PositionGetInteger(POSITION_MAGIC);
- if(magic!=NewsMagicNumber)
+ bool classic=magic!=NewsMagicNumber;
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+ if(StrategyOwnPositionSelected())classic=false;
+#endif
+ if(classic)
  {
   if(!UsarSeguimientoAnterior||row.trailing>=0)
   {double locked=StrategyProfitStage(advance,ActivarPrimerSeguroUSD,PrimerSeguroUSD,ActivarProteccionUSD,AsegurarMovimientoUSD);if(locked>0){double candidate=FleetLock(row.buy,row.entry,locked,tick);if(FleetBetterStop(row.buy,desired,candidate,tick))desired=candidate;}}
@@ -80,7 +84,7 @@ string GalaxyApplyOverride(ulong ticket)
  if(row.be){double candidate=FleetLock(row.buy,row.entry,1,tick);if(FleetBetterStop(row.buy,desired,candidate,tick)&&StopPermitido(row.buy,candidate,quote))desired=candidate;}
  if(row.trailing>0&&advance>=row.trailing){double candidate=PrecioAlTick(row.buy?MathMax(row.entry,close-row.trailing):MathMin(row.entry,close+row.trailing),row.buy);if(FleetBetterStop(row.buy,desired,candidate,MathMax(tick,PasoTrailingUSD*2))&&StopPermitido(row.buy,candidate,quote))desired=candidate;}
  if(row.tpDistance>=0)target=row.tpDistance==0?0:FleetLock(row.buy,row.entry,row.tpDistance,tick);
- else if(magic!=NewsMagicNumber&&!UsarSeguimientoAnterior)target=FleetLock(row.buy,row.entry,ObjetivoMovimientoUSD,tick);
+ else if(classic&&!UsarSeguimientoAnterior)target=FleetLock(row.buy,row.entry,ObjetivoMovimientoUSD,tick);
  double minimum=MathMax((double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL),(double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL))*_Point;
  if(desired>0&&!StopPermitido(row.buy,desired,quote))desired=stop;
  if(target>0&&(row.buy?target-quote.bid:quote.ask-target)<minimum)return "INVALID_STOPS";
@@ -135,7 +139,11 @@ string GalaxyFleetPositions()
   ulong ticket=PositionGetTicket(i);if(ticket==0||PositionGetString(POSITION_SYMBOL)!=_Symbol)continue;
   double net=0;bool known=GalaxyPositionNet(net);ulong id=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
   int index=GalaxyOverrideIndex(id);bool armed=index>=0&&galaxyOverrides[index].valid&&galaxyOverrides[index].be;
-  json+=(count++>0?",":"")+"{\"ticket\":\""+IntegerToString((long)ticket)+"\",\"positionId\":\""+IntegerToString((long)id)+"\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+"\",\"volume\":"+DoubleToString(PositionGetDouble(POSITION_VOLUME),8)+",\"entry\":"+DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),10)+",\"sl\":"+DoubleToString(PositionGetDouble(POSITION_SL),10)+",\"tp\":"+DoubleToString(PositionGetDouble(POSITION_TP),10)+",\"net\":"+(known?DoubleToString(net,8):"null")+",\"breakEvenArmed\":"+(armed?"true":"false")+"}";
+  string metadata="";
+#ifdef GALAXY_LIQUIDITY_RUNTIME
+  metadata=StrategyPositionFieldsSelected();
+#endif
+  json+=(count++>0?",":"")+"{\"ticket\":\""+IntegerToString((long)ticket)+"\",\"positionId\":\""+IntegerToString((long)id)+"\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+"\",\"volume\":"+DoubleToString(PositionGetDouble(POSITION_VOLUME),8)+",\"entry\":"+DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),10)+",\"sl\":"+DoubleToString(PositionGetDouble(POSITION_SL),10)+",\"tp\":"+DoubleToString(PositionGetDouble(POSITION_TP),10)+",\"net\":"+(known?DoubleToString(net,8):"null")+",\"breakEvenArmed\":"+(armed?"true":"false")+metadata+"}";
  }
  return json+"]";
 }
