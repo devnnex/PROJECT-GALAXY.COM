@@ -20,7 +20,7 @@ import urllib.request
 import uuid
 
 ACCOUNT_TYPES = {'demo':('Deriv-Demo',0),'real':('DerivSVG-Server',2)}
-MAX_SLOTS = 7
+MAX_SLOTS = 12
 OWNER_LOGINS = set(filter(None,os.environ.get('GALAXY_LABS_PROTECTED_LOGINS','').split(',')))
 FLAGS = ('initialized','connected','terminalTradeAllowed','mqlTradeAllowed',
          'accountTradeAllowed','accountExpertAllowed')
@@ -74,7 +74,12 @@ def validate_job(job):
         raise Rejected('IDENTITY_MISMATCH')
     if not isinstance(job.get('accountType'),str) or job['accountType'] not in ACCOUNT_TYPES:
         raise Rejected('ACCOUNT_TYPE_MISMATCH')
-    if job.get('server')!=ACCOUNT_TYPES[job['accountType']][0]:
+    broker=job.get('broker','deriv')
+    if broker not in ('deriv','eightcap','ftmo','fundingpips','vantage','other'): raise Rejected('IDENTITY_MISMATCH')
+    server=job.get('server');symbol=job.get('symbol','XAUUSD')
+    if not isinstance(server,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9 ._-]{2,79}',server): raise Rejected('IDENTITY_MISMATCH')
+    if not isinstance(symbol,str) or not re.fullmatch(r'(?:XAUUSD|GOLD)[A-Za-z0-9._-]{0,12}',symbol,re.I): raise Rejected('SYMBOL_UNAVAILABLE')
+    if broker=='deriv' and server!=ACCOUNT_TYPES[job['accountType']][0]:
         raise Rejected('IDENTITY_MISMATCH')
     expiration(job)
     analytics_since(job)
@@ -256,7 +261,7 @@ class Runtime:
         return result
 
     def removed_heartbeat(self,job):
-        return dict(login=job['login'],server=job['server'],mode=ACCOUNT_TYPES[job['accountType']][1],symbol='XAUUSD',period=5,
+        return dict(login=job['login'],server=job['server'],mode=ACCOUNT_TYPES[job['accountType']][1],symbol=job.get('symbol','XAUUSD'),period=5,
                     initialized=False,connected=False,terminalTradeAllowed=False,mqlTradeAllowed=False,
                     accountTradeAllowed=False,accountExpertAllowed=False,entryEnabled=False,
                     commandVersion=job['version'],positions=0,orders=0)
@@ -279,7 +284,7 @@ class Runtime:
         if type(heartbeat.get('mode')) is not int or heartbeat['mode']!=ACCOUNT_TYPES[job['accountType']][1]:
             return 'ACCOUNT_TYPE_MISMATCH'
         if (heartbeat.get('login')!=job['login'] or heartbeat.get('server')!=job['server'] or
-            heartbeat.get('symbol')!='XAUUSD' or type(heartbeat.get('period')) is not int or heartbeat['period']!=5):
+            heartbeat.get('symbol')!=job.get('symbol','XAUUSD') or type(heartbeat.get('period')) is not int or heartbeat['period']!=5):
             return 'IDENTITY_MISMATCH'
         if heartbeat.get('connected') is not True: return 'CONNECTION_LOST'
         if heartbeat.get('initialized') is not True: return 'INITIALIZATION_FAILED'
@@ -400,7 +405,7 @@ class Runtime:
             atomic_write(target,data,account_owner)
         (folder/'terminal').mkdir(parents=True,exist_ok=True,mode=0o700)
         state=dict(id=job['id'],login=job['login'],version=job['version'],entriesEverEnabled=False,
-                   accountType=job['accountType'],server=job['server'],
+                   accountType=job['accountType'],server=job['server'],symbol=job.get('symbol','XAUUSD'),broker=job.get('broker','deriv'),
                    createdAt=job['createdAt'],credentialsRevision=job.get('credentialsRevision',1),
                    desiredState=job['desiredState'],started=False,removed=False,startedAt=self.clock())
         self.save(job['slot'],state)
@@ -416,10 +421,10 @@ class Runtime:
         config=(f"[Common]\nLogin={job['login']}\nServer={job['server']}\nPassword={password}\nKeepPrivate=1\nNewsEnable=0\n"
                 '[Charts]\nMaxBars=5000\nSaveDeleted=0\n'
                 '[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=0\nAccount=1\nProfile=1\n'
-                '[StartUp]\nExpert=Devnex\\GalaxyLabs\nSymbol=XAUUSD\nPeriod=M5\nExpertParameters=galaxy-labs.set\n')
+                f"[StartUp]\nExpert=Devnex\\GalaxyLabs\nSymbol={job.get('symbol','XAUUSD')}\nPeriod=M5\nExpertParameters=galaxy-labs.set\n")
         atomic_write(folder/'terminal/startup.ini',config,account_owner,encoding='utf-16')
         atomic_write(folder/'terminal/MQL5/Presets/galaxy-labs.set',
-                     'LabsExpectedLogin='+job['login']+'\nLabsAccountMode='+str(ACCOUNT_TYPES[job['accountType']][1])+'\nLabsAnalyticsSince='+str(analytics_since(job))+'\n',
+                     'LabsExpectedLogin='+job['login']+'\nLabsAccountMode='+str(ACCOUNT_TYPES[job['accountType']][1])+'\nLabsExpectedServer='+job['server']+'\nLabsExpectedSymbol='+job.get('symbol','XAUUSD')+'\nLabsAnalyticsSince='+str(analytics_since(job))+'\n',
                      account_owner,encoding='utf-16')
         del password,config
         self.runner(['systemctl','start','galaxy-labs-terminal@'+str(job['slot'])+'.service'])
@@ -506,7 +511,7 @@ class Runtime:
         if state:
             if (state.get('login')!=job['login'] or job['version']<state.get('version',0) or
                 state.get('accountType','demo')!=job['accountType'] or
-                state.get('server','Deriv-Demo')!=job['server'] or state.get('createdAt',job['createdAt'])!=job['createdAt']):
+                state.get('server','Deriv-Demo')!=job['server'] or state.get('symbol','XAUUSD')!=job.get('symbol','XAUUSD') or state.get('createdAt',job['createdAt'])!=job['createdAt']):
                 raise Rejected('IDENTITY_MISMATCH')
             if state.get('removed'):
                 if job['desiredState']!='disconnected': raise Rejected('WORKER_ERROR')

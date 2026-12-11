@@ -39,9 +39,9 @@ class CapacityTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_all_seven_slots_initialize_in_isolated_directories_with_entries_disabled(self):
-        self.assertEqual(worker.MAX_SLOTS, 7)
-        for slot in range(1, 8):
+    def test_all_twelve_slots_initialize_in_isolated_directories_with_entries_disabled(self):
+        self.assertEqual(worker.MAX_SLOTS, 12)
+        for slot in range(1, 13):
             self.now = 1000 + (slot - 1) * 121
             current = job(slot)
             self.assertEqual(self.runtime.process(current)['status'], 'provisioning')
@@ -52,8 +52,8 @@ class CapacityTests(unittest.TestCase):
             self.assertFalse(state['entriesEverEnabled'])
             self.assertEqual((folder/'MQL5/Files/galaxy-labs-control.csv').read_text(), f'1,0,{self.now + 60},auto\n')
             self.assertIn('Login='+current['login'], (folder/'startup.ini').read_text(encoding='utf-16'))
-        self.assertEqual(self.runner.call_count, 7)
-        for slot in (0, 8, -1, True, '7'):
+        self.assertEqual(self.runner.call_count, 12)
+        for slot in (0, 13, -1, True, '7'):
             with self.subTest(slot=slot), self.assertRaises(worker.Rejected):
                 worker.validate_job(job(slot))
 
@@ -279,7 +279,7 @@ class DispatcherTests(unittest.TestCase):
     def test_invalid_batches_do_not_dispatch_any_work(self):
         executor = Mock()
         dispatcher = worker.JobDispatcher(Mock(), executor=executor)
-        for batch in ([job(1), job(1)], [job(slot) for slot in range(1, 9)], 'not-a-list', [job(8)]):
+        for batch in ([job(1), job(1)], [job(slot) for slot in range(1, 14)], 'not-a-list', [job(13)]):
             with self.subTest(batch_type=type(batch).__name__), self.assertRaises(worker.Rejected):
                 dispatcher.dispatch(batch)
         executor.submit.assert_not_called()

@@ -1,10 +1,13 @@
 import { supabase } from './supabase';
 import { normalizeLabsAnalytics } from './galaxy-labs-analytics';
+import { brokerConnection } from '../../supabase/functions/galaxy-labs/brokers';
 
 const safeErrors = {
+  ACCOUNT_LIMIT_REACHED: 'Ya tienes tres cuentas conectadas. Desconecta una para agregar otra.',
+  INVALID_SERVER: 'Copia el nombre exacto del servidor MT5 y el símbolo de oro de tu bróker.',
   GLOBAL_PAUSED: 'Elkin mantiene la pausa global activa. Solo puede reanudarse desde el control conjunto.',
   STATE_CHANGED: 'El control global cambió. Actualiza el estado antes de volver a intentarlo.',
-  INVALID_LOT_SIZE: 'Ese lotaje no es válido para tu cuenta. Revisa el mínimo, el máximo y el paso permitido por Deriv.',
+  INVALID_LOT_SIZE: 'Ese lotaje no es válido para tu cuenta. Revisa el mínimo, el máximo y el paso permitido por tu bróker.',
   LOT_SIZE_UNSUPPORTED: 'El bot aún no ha confirmado el control de lotaje. Actualiza el estado y vuelve a intentarlo.',
   CREDENTIALS_LOCKED: 'Esta conexión ya registró actividad. Solicita asistencia al administrador antes de modificar su acceso.',
   REAL_CONSENT_REQUIRED: 'Confirma expresamente que autorizas operaciones con dinero real.',
@@ -35,7 +38,7 @@ const safeErrors = {
   RATE_LIMITED: 'Espera unos minutos antes de volver a solicitar una conexión.',
 };
 const fallback = 'No pudimos completar la solicitud. Actualiza el estado antes de volver a intentarlo.';
-export const LABS_MAX_CAPACITY = 7;
+export const LABS_MAX_CAPACITY = 12;
 export function hasLabsCapacity(state) {
   return Number.isInteger(state?.capacity) && state.capacity >= 2 && state.capacity <= LABS_MAX_CAPACITY
     && Number.isInteger(state.occupied) && Number.isInteger(state.available)
@@ -76,7 +79,7 @@ async function request(action, payload = {}) {
     if (!hasLabsCapacity(data)
       || typeof data.workerOnline !== 'boolean' || !Number.isFinite(Date.parse(data.serverNow))) throw new Error(fallback);
     return { capacity: data.capacity, occupied: data.occupied, available: data.available, workerOnline: data.workerOnline,
-      canAdmin: data.canAdmin === true, globalPaused: data.globalPaused === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connection: data.connection ? publicConnection(data.connection) : null };
+      canAdmin: data.canAdmin === true, globalPaused: data.globalPaused === true, slots: publicSlots(data), serverNow: data.serverNow, receivedAt: Date.now(), connections: publicConnections(data), selectedConnectionId: typeof data.selectedConnectionId === 'string' ? data.selectedConnectionId : null, connection: data.connection ? publicConnection(data.connection) : null };
   } catch (error) {
     if (Object.values(safeErrors).includes(error?.message)) throw error;
     throw new Error(fallback);
@@ -86,6 +89,11 @@ async function request(action, payload = {}) {
 }
 
 // Keep credentials and unexpected backend fields out of every view model.
+function publicConnections(data) {
+  const rows=data.connections??(data.connection?[data.connection]:[]);
+  if(!Array.isArray(rows)||rows.length>3||rows.some(row=>!row||typeof row.id!=='string')||new Set(rows.map(row=>row.id)).size!==rows.length)throw new Error(fallback);
+  return rows.map(publicConnection);
+}
 function publicGlobalControl(value) {
   if (value == null) return null;
   if (typeof value.paused !== 'boolean' || !Number.isSafeInteger(value.revision) || value.revision < 0 || !Number.isFinite(Date.parse(value.updatedAt))
@@ -97,7 +105,7 @@ function publicGlobalControl(value) {
 function publicConnection(connection) {
   if (connection.slot !== undefined && (!Number.isInteger(connection.slot) || connection.slot < 1 || connection.slot > LABS_MAX_CAPACITY)) throw new Error(fallback);
   if (connection.lotSize != null && (typeof connection.lotSize !== 'number' || !Number.isFinite(connection.lotSize) || connection.lotSize <= 0 || connection.lotSize > 1000000)) throw new Error(fallback);
-  return Object.fromEntries(['id', 'slot', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep', 'riskPolicyVersion', 'realUsdRiskPolicy', 'accountCurrency', 'realCapitalReady', 'realMinimumCapital', 'realReferenceLot', 'realReferenceMoveUSD'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
+  return Object.fromEntries(['id', 'slot', 'accountIndex', 'broker', 'accountPurpose', 'userId', 'username', 'name', 'email', 'login', 'accountType', 'server', 'symbol', 'timeframe', 'status', 'desiredState', 'lastHeartbeatAt', 'messageCode', 'expiresAt', 'accountExpired', 'version', 'lotSize', 'lotSizeSupported', 'lotSizeApplied', 'volumeMin', 'volumeMax', 'volumeStep', 'riskPolicyVersion', 'realUsdRiskPolicy', 'accountCurrency', 'realCapitalReady', 'realMinimumCapital', 'realReferenceLot', 'realReferenceMoveUSD'].filter((key) => Object.prototype.hasOwnProperty.call(connection, key)).map((key) => [key, connection[key]]));
 }
 
 function publicSlots(data) {
@@ -132,7 +140,7 @@ export const galaxyLabs = {
     if (lotSize !== null && (typeof lotSize !== 'number' || !Number.isFinite(lotSize) || lotSize <= 0 || lotSize > 1000000 || Math.abs(lotSize * 1e8 - Math.round(lotSize * 1e8)) > .000001)) return Promise.reject(new Error(safeErrors.INVALID_LOT_SIZE));
     return request('set-lot-size', { connectionId, lotSize });
   },
-  connect({ login, password, consent, accountType = 'demo', realConsent = false }) {
+  connect({ login, password, consent, accountType = 'demo', realConsent = false, broker='deriv',server,symbol='XAUUSD',accountPurpose }) {
     const account = String(login || '').trim();
     if (!/^[1-9][0-9]{0,17}$/.test(account) || typeof password !== 'string' || !password || password.length > 256 || /[\u0000-\u001f\u007f]/.test(password)) {
       return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
@@ -140,7 +148,8 @@ export const galaxyLabs = {
     if (consent !== true) return Promise.reject(new Error(safeErrors.CONSENT_REQUIRED));
     if (!['demo', 'real'].includes(accountType)) return Promise.reject(new Error(safeErrors.INVALID_ACCOUNT_TYPE));
     if (accountType === 'real' && realConsent !== true) return Promise.reject(new Error(safeErrors.REAL_CONSENT_REQUIRED));
-    return request('connect', { login: account, password, consent: true, accountType, realConsent: accountType === 'real' && realConsent === true });
+    let profile;try{profile=brokerConnection({accountType,broker,server,symbol,accountPurpose});}catch{return Promise.reject(new Error(safeErrors.INVALID_SERVER));}
+    return request('connect', { login: account, password, consent: true, ...profile, realConsent: accountType === 'real' && realConsent === true });
   },
   updateCredentials(connectionId, { password, consent, realConsent = false }) {
     if (typeof connectionId !== 'string' || !connectionId || typeof password !== 'string' || !password || new TextEncoder().encode(password).length > 256 || /[\u0000-\u001f\u007f]/.test(password)) return Promise.reject(new Error(safeErrors.INVALID_REQUEST));
@@ -199,6 +208,6 @@ export function labsConnectionState(state, now = Date.now()) {
   }
   if (connection.messageCode === 'UPDATING_BOT') return { key: 'provisioning', label: 'Actualizando el bot', detail: 'Esperamos a que terminen las posiciones antes de aplicar la actualización. Su gestión de protección continúa.', tone: 'pending' };
   if (key === 'error' && connection.messageCode === 'LOT_SIZE_INVALID') return { key, tone: 'error', label: 'Lotaje no válido para esta cuenta', detail: 'Revisa los límites de Deriv y corrige el lotaje, o deja el campo vacío para volver al cálculo de la estrategia.' };
-  if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'Credenciales de MT5 incorrectas', detail: 'Deriv rechazó el acceso a tu cuenta. Revisa el número de cuenta, la contraseña de trading y el servidor seleccionado. Corrige tus datos y vuelve a intentarlo.' };
+  if (key === 'error' && connection.messageCode === 'AUTH_FAILED') return { key, tone: 'error', label: 'Credenciales de MT5 incorrectas', detail: 'Tu bróker rechazó el acceso a tu cuenta. Revisa el número de cuenta, la contraseña de trading y el servidor seleccionado. Corrige tus datos y vuelve a intentarlo.' };
   return { key, ...states[key] };
 }

@@ -7,6 +7,7 @@ import csv
 from collections import deque
 import hashlib
 import json
+import math
 import os
 import pwd
 import re
@@ -182,7 +183,7 @@ def ntp_ok():
 
 def terminal_targets():
     targets = [(f'owner-{kind}', Path(f'/srv/apps/mt5/{kind}/terminal/MQL5/Files'), f'mt5-{kind}') for kind in ('demo', 'real')]
-    targets += [(f'slot-{slot}', Path(f'/srv/apps/galaxy-labs/slot-{slot}/terminal/MQL5/Files'), f'galaxy-lab-{slot}') for slot in range(1, 8)]
+    targets += [(f'slot-{slot}', Path(f'/srv/apps/galaxy-labs/slot-{slot}/terminal/MQL5/Files'), f'galaxy-lab-{slot}') for slot in range(1, 13)]
     return targets
 
 
@@ -219,9 +220,13 @@ def read_reports(now, include_audit=True):
                     heartbeat.get('commandVersion') != state.get('version')):
                     continue
                 connection_id = state.get('id')
+            if connection_id:
+                if heartbeat.get('server')!=state.get('server','Deriv-Demo') or heartbeat.get('symbol')!=state.get('symbol','XAUUSD'):
+                    continue
+                report['server']=heartbeat['server'];report['symbol']=heartbeat['symbol']
             # Never expose broker login, credentials, directories or controller leases.
             identity = hashlib.sha256(f"{report.get('mode')}:{report.get('login')}".encode()).hexdigest()
-            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode', 'policy', 'account', 'capitalProtection', 'tradeControl')}
+            report = {key: report.get(key) for key in ('asOf', 'mode', 'state', 'reason', 'brokerOffset', 'ask', 'bid', 'quoteTime', 'entry', 'ticket', 'eventKey', 'releaseUtc', 'traditionalBlocked', 'simulation', 'retcode', 'policy', 'account', 'capitalProtection', 'tradeControl','server','symbol')}
             report['identityKey'] = identity
             report['target'] = target
             report['connectionId'] = connection_id
@@ -261,7 +266,7 @@ def publish(store, now, reports):
 
 
 def deliver_trade_controls(controls, now):
-    if not isinstance(controls, list) or len(controls) > 9:
+    if not isinstance(controls, list) or len(controls) > 14:
         raise ValueError('INVALID_CONTROLS')
     targets = {target: (folder, user) for target, folder, user in terminal_targets()}
     for control in controls:
@@ -286,7 +291,7 @@ def deliver_trade_controls(controls, now):
                 continue
             if target.startswith('slot-'):
                 state = json.loads((LABS_STATE_ROOT / (target + '.json')).read_text())
-                if state.get('removed') or state.get('id') != control.get('connectionId') or state.get('id') != scope or state.get('login') != login:
+                if state.get('removed') or state.get('id') != control.get('connectionId') or state.get('id') != scope or state.get('login') != login or ((current.get('tradeControl') or {}).get('version')==3 and (current.get('server')!=state.get('server') or current.get('symbol')!=state.get('symbol','XAUUSD'))):
                     continue
             elif scope != target:
                 continue
@@ -298,22 +303,32 @@ def deliver_trade_controls(controls, now):
             if command is not None:
                 action = command.get('action', 'CLOSE_PROFIT')
                 if (command.get('identityKey') != identity or not re.fullmatch(r'[a-f0-9-]{36}', command.get('id', ''))
-                        or action not in ('CLOSE_PROFIT', 'BUY', 'SELL')
+                        or action not in ('CLOSE_PROFIT','BUY','SELL','CLOSE','MODIFY','BE_ONE')
                         or type(command.get('expiresAt')) is not int or not now.timestamp() <= command['expiresAt'] <= now.timestamp() + 60):
                     continue
                 request, expiry = command['id'], command['expiresAt']
-                if action == 'CLOSE_PROFIT':
+                if action in ('CLOSE_PROFIT','CLOSE','MODIFY','BE_ONE'):
                     if not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('positionId', '')) or not re.fullmatch(r'[1-9][0-9]{0,19}', command.get('ticket', '')):
                         continue
                     position, ticket = command['positionId'], command['ticket']
                 else:
                     cap = command.get('lotCap')
-                    if type(cap) not in (int, float) or not 0 < cap <= 1000000 or (current.get('tradeControl') or {}).get('version') != 2:
+                    if type(cap) not in (int, float) or not 0 < cap <= 1000000 or (current.get('tradeControl') or {}).get('version') not in (2,3):
                         continue
-            version = 2 if (current.get('tradeControl') or {}).get('version') == 2 else 1
+            version = (current.get('tradeControl') or {}).get('version',1)
             content = f'{version},{int(now.timestamp())},{login},{scope},{revision},{int(hold)},{request},{position},{ticket},{expiry}'
-            if version == 2:
+            if version in (2,3):
                 content += f',{action},{cap:.8f},{int(paused)},{mode}'
+            if version == 3:
+                server,symbol=current.get('server'),current.get('symbol')
+                if not isinstance(server,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9 ._-]{2,79}',server) or not isinstance(symbol,str) or not re.fullmatch(r'(?:XAUUSD|GOLD)[A-Za-z0-9._-]{0,12}',symbol,re.I):continue
+                distances=[]
+                for key in ('slDistance','tpDistance','trailingDistance'):
+                    number=command.get(key) if command else None
+                    number=-1 if number is None else number
+                    if type(number) not in (int,float) or not math.isfinite(number) or number < -1 or number > 10000:raise ValueError('INVALID_DISTANCE')
+                    distances.append(number)
+                content+=f',{server},{symbol},'+','.join(f'{number:.8f}' for number in distances)
             content += '\n'
             atomic(folder / 'galaxy-trade-control.csv', content, user)
         except (OSError, ValueError, KeyError, TypeError):
@@ -384,7 +399,7 @@ def trade_control_loop():
             hot = trade_control_cycle()
         except Exception:
             hot = False  # No resend: a command's durable EA claim is the execution authority.
-        time.sleep(max(.1, (1 if hot else 3) - (time.monotonic() - started)))
+        time.sleep(max(.1, (.35 if hot else 3) - (time.monotonic() - started)))
 
 
 def main():

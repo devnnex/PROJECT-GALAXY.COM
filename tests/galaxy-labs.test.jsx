@@ -20,7 +20,7 @@ it('renders the server seven-slot capacity with five free places and anonymous o
 });
 
 it('shows neutral availability while loading and never renders invalid server capacity', () => {
-  for (const props of [{ state: null, loading: true }, { state: { ...ready, capacity: 8, available: 8 } }, { state: { ...ready, capacity: 7, available: 6 } }, { state: { ...ready, capacity: 7, available: 7 }, stale: true }]) {
+  for (const props of [{ state: null, loading: true }, { state: { ...ready, capacity: 13, available: 13 } }, { state: { ...ready, capacity: 7, available: 6 } }, { state: { ...ready, capacity: 7, available: 7 }, stale: true }]) {
     const html = renderToStaticMarkup(<LabsCapacity {...props} />);
     expect(html).toContain('Verificando cupos');
     expect(html).not.toContain('class="gl-slot ');

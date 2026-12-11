@@ -1,7 +1,9 @@
 // Galaxy Labs community-only runtime. The original strategy is a private build dependency.
+bool GalaxyTradingSymbolAllowed();
 bool LabsAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool LabsFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool NewsTraditionalAllowed();
+bool GalaxyCustomNewsTarget(ulong ticket,double &target);
 double GalaxyStopPrice(bool buy,double entry,double close,double advance);
 string GalaxyTradeSnapshot();
 bool GalaxyManagedStopPosition();
@@ -24,6 +26,9 @@ bool NewsOriginalMargin(double margin);
 
 input long LabsExpectedLogin=0;
 input int LabsAccountMode=0; // 0=demo, 2=real; server is fixed for each mode.
+input string LabsExpectedServer="";
+input string LabsExpectedSymbol="XAUUSD";
+bool GalaxyTradingSymbolAllowed(){return GalaxyGoldSymbolAllowed(_Symbol,LabsExpectedSymbol);}
 input long LabsAnalyticsSince=0; // Connection creation time in UTC seconds; never changes strategy inputs.
 bool labsInitialized=false;
 bool labsRequestedEnabled=false;
@@ -42,7 +47,7 @@ bool LabsUsesRealUsdPolicy()
 }
 double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap)
 {
-   double previous=LabsRequestedLot;LabsRequestedLot=MathMin(cap,galaxyConfiguredLot);
+   double previous=LabsRequestedLot;LabsRequestedLot=cap;
    double lot=ElegirLote(type,price,stop);LabsRequestedLot=previous;return lot;
 }
 bool LabsManualAllowed()
@@ -80,11 +85,11 @@ bool NewsOriginalMargin(double margin)
 bool LabsIdentity()
 {
    if(LabsAccountMode!=ACCOUNT_TRADE_MODE_DEMO && LabsAccountMode!=ACCOUNT_TRADE_MODE_REAL) return false;
-   string expectedServer=(LabsAccountMode==ACCOUNT_TRADE_MODE_DEMO ? "Deriv-Demo" : "DerivSVG-Server");
+   string expectedServer=LabsExpectedServer!=""?LabsExpectedServer:(LabsAccountMode==ACCOUNT_TRADE_MODE_DEMO ? "Deriv-Demo" : "DerivSVG-Server");
    return LabsExpectedLogin>0 &&
       AccountInfoInteger(ACCOUNT_LOGIN)==LabsExpectedLogin &&
       AccountInfoInteger(ACCOUNT_TRADE_MODE)==LabsAccountMode &&
-      AccountInfoString(ACCOUNT_SERVER)==expectedServer && _Symbol=="XAUUSD" && _Period==PERIOD_M5;
+      AccountInfoString(ACCOUNT_SERVER)==expectedServer && _Symbol==LabsExpectedSymbol && _Period==PERIOD_M5;
 }
 
 bool LabsPermissions()
@@ -263,7 +268,7 @@ void LabsInitialize()
 int OnInit()
 {
    if(LabsExpectedLogin<=0 || (LabsAccountMode!=ACCOUNT_TRADE_MODE_DEMO && LabsAccountMode!=ACCOUNT_TRADE_MODE_REAL) ||
-      _Symbol!="XAUUSD" || _Period!=PERIOD_M5) return INIT_PARAMETERS_INCORRECT;
+      !GalaxyTradingSymbolAllowed() || _Period!=PERIOD_M5) return INIT_PARAMETERS_INCORRECT;
    if(!EventSetMillisecondTimer(250)) return INIT_FAILED;
    LabsReadControl();
    LabsInitialize();

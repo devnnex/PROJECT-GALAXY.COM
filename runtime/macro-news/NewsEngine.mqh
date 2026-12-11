@@ -398,6 +398,7 @@ bool NewsMaintainTarget(ulong ticket,double distance,string key)
       }
    }
    if(MathAbs(PositionGetDouble(POSITION_TP)-target)<size*0.25) return true;
+   GalaxyCustomNewsTarget(ticket,target);if(target==0)return true;
    MqlTick quote;
    if(!SymbolInfoTick(_Symbol,quote) || quote.bid<=0 ||
       (long)TimeGMT()-((long)quote.time-newsOffset)>NewsMaxQuoteAgeSeconds)
@@ -527,7 +528,7 @@ void NewsStatus()
       ",\"lossLimit\":"+DoubleToString(lossLimit,8)+",\"currency\":\""+NewsJson(AccountInfoString(ACCOUNT_CURRENCY))+
       "\",\"triggered\":"+((newsCapitalTriggeredKey==newsEventKey || FileIsExist(NewsLossLatchFile(newsEventKey),FILE_COMMON))?"true":"false")+"}":"null";
    string json="{\"schema\":1,\"login\":\""+IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"\",\"asOf\":"+IntegerToString((long)TimeGMT())+",\"mode\":"+
-      IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE))+",\"state\":\""+NewsJson(newsState)+"\",\"reason\":\""+NewsJson(newsReason)+
+      IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE))+",\"server\":\""+NewsJson(AccountInfoString(ACCOUNT_SERVER))+"\",\"symbol\":\""+NewsJson(_Symbol)+"\",\"state\":\""+NewsJson(newsState)+"\",\"reason\":\""+NewsJson(newsReason)+
       "\",\"brokerOffset\":"+IntegerToString(newsOffset)+",\"ask\":"+(newsAsk>0?DoubleToString(newsAsk,_Digits):"null")+
       ",\"bid\":"+(newsBid>0?DoubleToString(newsBid,_Digits):"null")+",\"quoteTime\":"+IntegerToString(newsQuoteTime)+
       ",\"entry\":"+(newsEntry>0?DoubleToString(newsEntry,_Digits):"null")+",\"ticket\":\""+IntegerToString((long)newsTicket)+
@@ -556,7 +557,7 @@ void NewsPulse(ulong originalMagic,double inheritedLot,bool authorized)
    long now=(long)TimeGMT();
    if(now==newsLastPulse) return;newsLastPulse=now;
    // Exact supported symbol. Suffixes require verified deployment configuration.
-   if(_Symbol!="XAUUSD") { newsBlocked=true;NewsAudit("BLOCKED","SYMBOL_NOT_AUTHORIZED");return; }
+   if(!GalaxyTradingSymbolAllowed()) { newsBlocked=true;NewsAudit("BLOCKED","SYMBOL_NOT_AUTHORIZED");return; }
    newsTrade.SetAsyncMode(false);newsTrade.SetTypeFillingBySymbol(_Symbol);
    newsTrade.SetDeviationInPoints((ulong)MathRound(DesviacionMaximaUSD/_Point));
    long rawOffset=(long)TimeTradeServer()-now;

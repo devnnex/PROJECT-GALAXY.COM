@@ -31,7 +31,7 @@ it('routes a validated global request through the caller JWT and propagates auth
 
 it('encrypts UTF8 passwords using the worker public key and returns no password/ciphertext to members',async()=>{
  const h=harness();const response=await h.handler(req({action:'connect',login:'100001',password,consent:true}));
- expect(response.status).toBe(202);expect(await response.json()).toEqual(state);
+ expect(response.status).toBe(202);expect(await response.json()).toEqual({...state,selectedConnectionId:"reserved"});
  const [name,args]=h.adminRpc.mock.calls[0];expect(name).toBe('reserve_galaxy_lab');
  expect(args).toMatchObject({p_user:member.id,p_login:'100001'});
  expect(JSON.stringify(args)).not.toContain(password);

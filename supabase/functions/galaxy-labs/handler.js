@@ -41,7 +41,7 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    if(input.action==='admin-set-expiry')return json(await userRpc(authorization,'admin_set_galaxy_lab_expiry',{p_connection_id:input.connectionId,p_duration_seconds:input.durationSeconds}),202);
    if(input.action==='update-credentials'){
     const current=await userRpc(authorization,'get_galaxy_labs',{});
-    const connection=current?.connection;
+    const connection=(current?.connections||[current?.connection]).find(value=>value?.id===input.connectionId);
     if(!connection||connection.id!==input.connectionId)throw new Error('CONNECTION_NOT_FOUND');
     if(!['demo','real'].includes(connection.accountType))throw new Error('INVALID_STATE');
     if(connection.accountType==='real'&&input.realConsent!==true)throw new Error('REAL_CONSENT_REQUIRED');
@@ -51,14 +51,14 @@ export function createLabsHandler({authenticate,userRpc,adminRpc,publicKey,worke
    }
    if(input.action==='connect'){
     const encrypted=await encryptPassword(input.password,publicKey?.()||'',cryptoApi);
-    await adminRpc('reserve_galaxy_lab',{p_user:profile.id,p_login:input.login,p_encrypted_password:encrypted,p_account_type:input.accountType});
+    const reserved=await adminRpc('reserve_galaxy_lab',{p_user:profile.id,p_login:input.login,p_encrypted_password:encrypted,p_account_type:input.accountType,p_broker:input.broker,p_server:input.server,p_symbol:input.symbol,p_account_purpose:input.accountPurpose});
     // A reservation is not a verified connection. The worker alone can mark it active.
-    return json(await userRpc(authorization,'get_galaxy_labs',{}),202);
+    return json({...await userRpc(authorization,'get_galaxy_labs',{}),selectedConnectionId:reserved.id},202);
    }
    return json(await userRpc(authorization,'request_galaxy_lab_action',{p_connection_id:input.connectionId,p_action:input.action}),202);
   }catch(failure){
    const code=MEMBER_ERRORS.has(failure?.message)?failure.message:'SERVICE_UNAVAILABLE';
-   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED','GLOBAL_PAUSED','STATE_CHANGED'].includes(code)?409:
+   const status=['CAPACITY_FULL','ACCOUNT_ALREADY_CONNECTED','CONNECTION_EXISTS','INVALID_STATE','ACCOUNT_EXPIRED','CREDENTIALS_LOCKED','GLOBAL_PAUSED','STATE_CHANGED','ACCOUNT_LIMIT_REACHED'].includes(code)?409:
     code==='RATE_LIMITED'?429:code==='ACCESS_DENIED'?403:code==='AUTH_REQUIRED'?401:code==='CONNECTION_NOT_FOUND'?404:
     code==='WORKER_OFFLINE'||code==='SERVICE_UNAVAILABLE'?503:400;
    return error(code,status);

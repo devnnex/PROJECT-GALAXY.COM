@@ -1,6 +1,6 @@
 GALAXY LABS RUNTIME
 
-worker.py administers only the seven community demo/real slots, never the owner's
+worker.py administers only up to twelve community demo/real slots, never the owner's
 directories, credentials or units. The shared trade-control/stop-policy headers
 also build into the owner adapter; its safe rollout belongs to macro-news/service.py.
 
@@ -48,10 +48,10 @@ Paused entries still call the original stop-management function. Resuming
 skips an old signal by resetting the original first-bar marker.
 
 Fixed filesystem and services
-  /srv/apps/galaxy-labs/slot-1 through slot-7
+  /srv/apps/galaxy-labs/slot-1 through slot-12
   galaxy-lab-1 through galaxy-lab-7 service users
   galaxy-labs-terminal@1.service through @7.service
-  /var/lib/galaxy-labs/slot-1.json through slot-7.json: root-only persistent state
+  /var/lib/galaxy-labs/slot-1.json through slot-12.json: root-only persistent state
   terminal/startup.ini: service-owned 600, UTF-16 private credential config
   terminal/MQL5/Presets/galaxy-labs.set: service-owned 600, expected login/mode and analytics UTC creation cutoff
   terminal/MQL5/Files/galaxy-labs-control.csv: version,entryEnabled,validUntil,lotSize-or-auto
@@ -81,12 +81,12 @@ Requests authenticate using x-galaxy-labs-worker. Never print environment
 values, decrypted passwords, startup.ini, HTTP bodies or exception details.
 
 Protocol
-POST {action:worker-poll} obtains at most seven occupied slots with UUID id,
-slot1..7, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
+POST {action:worker-poll} obtains at most twelve occupied slots with UUID id,
+slot1..12, numeric login string, base64 RSA-OAEP-SHA256 encrypted password,
 desiredState active/paused/disconnected, positive version and leaseToken.
 Every job explicitly includes accountType demo|real, exact matching server
 Deriv-Demo|DerivSVG-Server, createdAt (ISO UTC creation timestamp), and expiresAt (ISO UTC timestamp or null).
-The seven slots are shared across both account types; real does not add slots.
+The configured slots are shared across both account types; real does not add slots.
 All reports contain action worker-report, matching id/version/leaseToken,
 sanitized status/messageCode and live heartbeat when available.
 The backend must reject stale command versions and expired worker leases.

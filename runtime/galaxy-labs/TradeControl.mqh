@@ -9,7 +9,11 @@ ulong galaxyControlRead=0;
 datetime galaxyManualCloseBar=0;
 string galaxyCloseRequest="",galaxyCloseResult="";
 bool GalaxyControlFresh() { long age=(long)TimeGMT()-galaxyConfigurationClock;return galaxyControlReady && age>=-2 && age<=10; }
+bool GalaxyOverrideStopsSelected();
+bool GalaxyPositionNet(double &net);
+bool GalaxySaveEntryOverride(ulong id,double entry,bool buy,double sl,double tp,double trailing);
 #include "ManualTrade.mqh"
+#include "FleetTrade.mqh"
 double GalaxyStopPrice(bool buy,double entry,double close,double advance)
 {
    return GalaxyStopPolicy(galaxyHoldBE,buy,entry,close,advance,DistanciaTrailingUSD);
@@ -64,17 +68,20 @@ void GalaxyTradePulse(double configuredLot,bool automaticAccount,bool manualAcco
    long revision=StringToInteger(FileReadString(file));string hold=FileReadString(file);
    string request=FileReadString(file),position=FileReadString(file),ticketText=FileReadString(file);
    long expiry=StringToInteger(FileReadString(file));
+   double fleetSL=-1,fleetTP=-1,fleetTrail=-1;string fleetServer="",fleetSymbol="";
    string action="CLOSE_PROFIT",cap="0",paused="0",mode=IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE));
-   if(schema=="2"){action=FileReadString(file);cap=FileReadString(file);paused=FileReadString(file);mode=FileReadString(file);}
+   if(schema=="2"||schema=="3"){action=FileReadString(file);cap=FileReadString(file);paused=FileReadString(file);mode=FileReadString(file);}
+   if(schema=="3"){fleetServer=FileReadString(file);fleetSymbol=FileReadString(file);fleetSL=StringToDouble(FileReadString(file));fleetTP=StringToDouble(FileReadString(file));fleetTrail=StringToDouble(FileReadString(file));}
    FileClose(file);
-   if((schema!="1" && schema!="2") || published<=0 || published>now+2 || login!=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) || mode!=IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE)) ||
+   if(schema=="3"&&(fleetServer!=AccountInfoString(ACCOUNT_SERVER)||fleetSymbol!=_Symbol||!FleetDistance(fleetSL)||!FleetDistance(fleetTP,true)||!FleetDistance(fleetTrail,true)))return;
+   if((schema!="1" && schema!="2" && schema!="3") || published<=0 || published>now+2 || login!=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) || mode!=IntegerToString(AccountInfoInteger(ACCOUNT_TRADE_MODE)) ||
       !GalaxySafeToken(scope) || revision<galaxyPreferenceRevision || (hold!="0" && hold!="1")) return;
-   if((paused!="0" && paused!="1") || (action!="CLOSE_PROFIT" && action!="BUY" && action!="SELL"))return;
+   if((paused!="0" && paused!="1") || (action!="CLOSE_PROFIT" && action!="BUY" && action!="SELL" && !(schema=="3"&&(action=="MODIFY"||action=="CLOSE"||action=="BE_ONE"))))return;
    // A lost API connection never resets an already accepted protection preference.
    galaxyHoldBE=(hold=="1");galaxyPreferenceRevision=revision;
    galaxyConfigurationClock=published;
-   galaxyAutoPaused=paused=="1";GalaxyCancelAutomaticPending();
-   if(schema=="2" && now-published<=30) galaxyControlReady=true;
+   galaxyAutoPaused=paused=="1";bool changedScope=galaxyActiveScope!=scope;galaxyActiveScope=scope;if(changedScope)GalaxyManualRefresh();GalaxyCancelAutomaticPending();GalaxyFleetProtect();
+   if((schema=="2"||schema=="3") && now-published<=30) galaxyControlReady=true;
    if(request=="none" || !GalaxySafeToken(request,true)) return;
    galaxyCloseRequest=request;
    string ledger=(action=="CLOSE_PROFIT"?"galaxy-close-":"galaxy-entry-"+mode+"-")+login+"-"+request+".csv";
@@ -93,7 +100,8 @@ void GalaxyTradePulse(double configuredLot,bool automaticAccount,bool manualAcco
    galaxyLastVolume=0;galaxyLastTicket=0;
    galaxyCloseResult="POSITION_CHANGED";
    ulong ticket=(ulong)StringToInteger(ticketText);
-   if(action!="CLOSE_PROFIT")galaxyCloseResult=GalaxyManualSubmit(request,action,StringToDouble(cap),expiry);
+   if(schema=="3"&&(action=="MODIFY"||action=="CLOSE"||action=="BE_ONE"))galaxyCloseResult=GalaxyFleetAction(action,ticket,position,fleetSL,fleetTP,fleetTrail);
+   else if(action!="CLOSE_PROFIT")galaxyCloseResult=GalaxyManualSubmit(request,action,StringToDouble(cap),expiry,schema=="3",fleetSL,fleetTP,fleetTrail);
    else if(ticket>0 && PositionSelectByTicket(ticket) && GalaxyBotPosition() &&
       IntegerToString(PositionGetInteger(POSITION_IDENTIFIER))==position)
    {
@@ -130,13 +138,13 @@ string GalaxyTradeSnapshot()
          "\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+"\",\"volume\":"+DoubleToString(PositionGetDouble(POSITION_VOLUME),8)+",\"net\":"+(known?DoubleToString(net,8):"null")+
          ",\"inProfit\":"+((known && GalaxyCloseProfitAllowed(net,PositionGetDouble(POSITION_PROFIT)))?"true":"false")+"}";break;
    }
-   return "{\"version\":2,\"ready\":"+(GalaxyControlFresh()?"true":"false")+",\"holdBreakEven\":"+(galaxyHoldBE?"true":"false")+",\"preferenceRevision\":"+IntegerToString(galaxyPreferenceRevision)+
+   return "{\"version\":3,\"ready\":"+(GalaxyControlFresh()?"true":"false")+",\"holdBreakEven\":"+(galaxyHoldBE?"true":"false")+",\"preferenceRevision\":"+IntegerToString(galaxyPreferenceRevision)+
       ",\"autoPaused\":"+(galaxyAutoPaused?"true":"false")+",\"accountEnabled\":"+(galaxyAccountManual?"true":"false")+
       ",\"manualExposure\":"+(galaxyManualExposure?"true":"false")+",\"uncertain\":"+(galaxyManualUncertain?"true":"false")+
       ",\"exposure\":"+((PositionsTotal()>0 || OrdersTotal()>0)?"true":"false")+",\"automationState\":\""+GalaxyAutomationState()+"\""+
       ",\"canBuy\":"+(GalaxyCanOpen(true)?"true":"false")+",\"canSell\":"+(GalaxyCanOpen(false)?"true":"false")+
       ",\"requestedLot\":"+DoubleToString(MathMax(0,galaxyConfiguredLot),8)+",\"stopDistanceUSD\":"+DoubleToString(StopInicialPips*TamanoPipOro,8)+
       ",\"lastVolume\":"+DoubleToString(galaxyLastVolume,8)+",\"lastTicket\":\""+IntegerToString((long)galaxyLastTicket)+"\""+
-      ",\"position\":"+current+",\"lastRequest\":\""+galaxyCloseRequest+"\",\"lastResult\":\""+galaxyCloseResult+"\"}";
+      ",\"positions\":"+GalaxyFleetPositions()+",\"exitMode\":\""+(UsarSeguimientoAnterior?"legacy":"fixed")+"\",\"position\":"+current+",\"lastRequest\":\""+galaxyCloseRequest+"\",\"lastResult\":\""+galaxyCloseResult+"\"}";
 }
 #endif

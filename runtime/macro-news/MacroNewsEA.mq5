@@ -1,4 +1,6 @@
 // Additive wrapper: a private adapter redirects real risk checks; original source is never modified/published.
+bool GalaxyTradingSymbolAllowed(){return _Symbol=="XAUUSD";}
+bool GalaxyCustomNewsTarget(ulong ticket,double &target);
 bool OwnerAcceptLot(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 bool OwnerFinalEntryCheck(ENUM_ORDER_TYPE type,double lots,double price,double stop);
 double GalaxyStopPrice(bool buy,double entry,double close,double advance);
@@ -22,7 +24,7 @@ bool NewsOriginalMargin(double margin);
 bool newsTraditionalWasAllowed=false;
 double GalaxyChooseManualLot(ENUM_ORDER_TYPE type,double price,double stop,double cap)
 {
-   double previous=OwnerRequestedLot;OwnerRequestedLot=MathMin(cap,galaxyConfiguredLot);
+   double previous=OwnerRequestedLot;OwnerRequestedLot=cap;
    double lot=ElegirLote(type,price,stop);OwnerRequestedLot=previous;return lot;
 }
 

@@ -69,6 +69,16 @@ class TradeControlDeliveryTests(unittest.TestCase):
             list(pool.map(lambda value:service.atomic(path,value),['a'*8192,'b'*8192]))
         self.assertIn(path.read_text(),['a'*8192,'b'*8192]);self.assertEqual(list(self.folder.glob('*.macro-tmp')),[])
 
+    def test_fleet_delivery_binds_exact_broker_symbol_and_position_settings(self):
+        current={'mode':0,'login':'1234567','server':'FTMO-Server3','symbol':'XAUUSD.r','tradeControl':{'version':3}}
+        self.status.write_text(json.dumps(current))
+        state={'id':self.scope,'login':'1234567','server':'FTMO-Server3','symbol':'XAUUSD.r'}
+        (self.folder/'slot-1.json').write_text(json.dumps(state))
+        command=dict(id=self.scope,identityKey=self.identity,action='MODIFY',ticket='5001',positionId='4001',expiresAt=int(self.now.timestamp())+25,slDistance=10,tpDistance=15,trailingDistance=3)
+        calls=self.deliver([{**self.control,'command':command}]);self.assertEqual(len(calls),1)
+        self.assertTrue(calls[0].args[1].startswith('3,'));self.assertIn(',FTMO-Server3,XAUUSD.r,10.00000000,15.00000000,3.00000000',calls[0].args[1])
+        current['server']='Eightcap-Demo';self.status.write_text(json.dumps(current));self.assertEqual(self.deliver([{**self.control,'command':command}]),[])
+
     def test_fast_cycle_is_independent_of_calendar_download_and_uses_bounded_authenticated_exchange(self):
         import io
         response=io.BytesIO(json.dumps({'controls':[],'hot':True}).encode());response.status=200

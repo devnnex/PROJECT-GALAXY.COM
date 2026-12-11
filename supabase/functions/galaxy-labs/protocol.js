@@ -1,3 +1,4 @@
+import {brokerConnection} from './brokers.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const workerStatuses=new Set(['provisioning','active','paused','error','reconnecting','disconnected']);
 const messageCodes=new Set(['QUEUED','PROVISIONING','ACTIVE','PAUSED','DISCONNECTING','AUTH_FAILED','ACCOUNT_NOT_DEMO','ACCOUNT_TYPE_MISMATCH','IDENTITY_MISMATCH','SYMBOL_UNAVAILABLE','TRADING_NOT_ALLOWED','INITIALIZATION_FAILED','WORKER_ERROR','CONNECTION_LOST','OPEN_POSITIONS','REMOVAL_PENDING','RESOURCE_BUSY','CREDENTIALS_LOCKED']);
@@ -5,7 +6,7 @@ export const MEMBER_ERRORS=new Set(['AUTH_REQUIRED','ACCESS_DENIED','INVALID_REQ
 const fail=(code)=>{throw new Error(code);};
 for(const code of ['LOT_SIZE_INVALID','LOT_SIZE_UNSUPPORTED','UPDATING_BOT'])messageCodes.add(code);
 for(const code of ['INVALID_LOT_SIZE','LOT_SIZE_UNSUPPORTED'])MEMBER_ERRORS.add(code);
-for(const code of ['GLOBAL_PAUSED','STATE_CHANGED'])MEMBER_ERRORS.add(code);
+for(const code of ['GLOBAL_PAUSED','STATE_CHANGED','ACCOUNT_LIMIT_REACHED','INVALID_SERVER'])MEMBER_ERRORS.add(code);
 
 export function validateMemberInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_REQUEST');
@@ -43,13 +44,11 @@ export function validateMemberInput(input){
   if(!/^[1-9][0-9]{0,17}$/.test(login))fail('INVALID_LOGIN');
   const accountType=input.accountType===undefined?'demo':input.accountType;
   if(!['demo','real'].includes(accountType))fail('INVALID_REQUEST');
-  const server=accountType==='real'?'DerivSVG-Server':'Deriv-Demo';
-  if(input.server!==undefined&&input.server!==server)fail('INVALID_REQUEST');
-  if(input.symbol!==undefined&&input.symbol!=='XAUUSD')fail('INVALID_REQUEST');
+  const broker=brokerConnection(input);
   if(typeof input.password!=='string'||!input.password||new TextEncoder().encode(input.password).byteLength>256||/[\u0000-\u001f\u007f]/.test(input.password))fail('INVALID_PASSWORD');
   if(input.consent!==true)fail('CONSENT_REQUIRED');
   if(accountType==='real'&&input.realConsent!==true)fail('REAL_CONSENT_REQUIRED');
-  return {action,login,password:input.password,accountType};
+  return {action,login,password:input.password,...broker};
  }
  if(['pause','resume','disconnect'].includes(action)&&uuid.test(input.connectionId||''))return {action,connectionId:input.connectionId};
  fail('INVALID_REQUEST');

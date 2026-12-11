@@ -1,16 +1,17 @@
+import {fleetInput,fleetResultId} from './fleet.js';
 import { readBoundedJson, workerAuthorized } from '../galaxy-labs/protocol.js';
 
 const eventFields = ['event_id','event_group_id','event_type','event_name','country','currency','reference_period','source_name','source_url','source_uid','source_timezone','scheduled_at_utc','scheduled_at_new_york','scheduled_at_bogota','scheduled_at_broker','execution_at_utc','execution_at_bogota','daylight_saving_active','verification_status','last_verified_at','trading_allowed','trading_strategy','execution_status','previous_value','forecast_value','actual_value','revised_previous_value','order_ticket','audit_log'];
-const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit','policy','account','capitalProtection','tradeControl','identityKey'];
+const reportFields = ['target','connectionId','asOf','mode','state','reason','brokerOffset','ask','bid','quoteTime','entry','ticket','eventKey','releaseUtc','traditionalBlocked','simulation','retcode','audit','policy','account','capitalProtection','tradeControl','identityKey','server','symbol'];
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const closeResults=new Set(['','CLOSED','OPENED','UNCONFIRMED','EXPIRED','POSITION_CHANGED','QUOTE_UNAVAILABLE','NOT_IN_PROFIT','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED','NEWS_BLOCKED','LOT_CHANGED','ORDER_REJECTED']);
+const closeResults=new Set(['','CLOSED','OPENED','UNCONFIRMED','EXPIRED','POSITION_CHANGED','QUOTE_UNAVAILABLE','NOT_IN_PROFIT','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED','NEWS_BLOCKED','LOT_CHANGED','ORDER_REJECTED','MODIFIED','BE_ARMED','BE_APPLIED','INVALID_STOPS']);
 const families = new Set(['US_NFP','US_CPI','US_PPI','US_FOMC','US_FOMC_MINUTES']);
 const tradingFamilies = new Set(['US_NFP','US_CPI','US_PPI']);
 const states = new Set(['SCHEDULED','VERIFIED','ARMED','VALIDATING','SUBMITTING','PENDING','TRIGGERED','PRE_NEWS_TRIGGER','EXPIRED','CANCELLED','BLOCKED','SKIPPED','ERROR','COMPLETED']);
 const select = (object, fields) => Object.fromEntries(fields.filter(key => Object.hasOwn(object, key)).map(key => [key, object[key]]));
 
 export function validateMacroSync(body, now = Date.now()) {
-  if (!Array.isArray(body.events) || body.events.length > 100 || !Array.isArray(body.reports) || body.reports.length > 9 || Math.abs(now - Date.parse(body.asOf)) > 90000 || !Number.isFinite(Date.parse(body.asOf))) throw Error('INVALID_REQUEST');
+  if (!Array.isArray(body.events) || body.events.length > 100 || !Array.isArray(body.reports) || body.reports.length > 14 || Math.abs(now - Date.parse(body.asOf)) > 90000 || !Number.isFinite(Date.parse(body.asOf))) throw Error('INVALID_REQUEST');
   const events = body.events.map(raw => {
     if (!raw || typeof raw !== 'object') throw Error('INVALID_REQUEST');
     const e = select(raw, eventFields);
@@ -29,7 +30,7 @@ export function validateMacroSync(body, now = Date.now()) {
   const reports = body.reports.map(raw => {
     if (!raw || typeof raw !== 'object') throw Error('INVALID_REQUEST');
     const r = select(raw, reportFields);
-    if (!/^(owner-(demo|real)|slot-[1-7])$/.test(r.target) || !states.has(r.state) || !/^[A-Z0-9_]{1,100}$/.test(r.reason)
+    if (!/^(owner-(demo|real)|slot-(?:[1-9]|1[0-2]))$/.test(r.target) || !states.has(r.state) || !/^[A-Z0-9_]{1,100}$/.test(r.reason)
       || !Number.isInteger(r.asOf) || Math.abs(now / 1000 - r.asOf) > 30
       || ![0,2].includes(r.mode) || !Number.isInteger(r.brokerOffset) || Math.abs(r.brokerOffset) > 64800
       || typeof r.traditionalBlocked !== 'boolean' || typeof r.simulation !== 'boolean'
@@ -61,23 +62,30 @@ export function validateMacroSync(body, now = Date.now()) {
     }
     if(r.tradeControl!=null){
       const c=select(r.tradeControl,['version','ready','holdBreakEven','preferenceRevision','position','lastRequest','lastResult',
-       'autoPaused','accountEnabled','manualExposure','uncertain','exposure','automationState','canBuy','canSell','requestedLot','stopDistanceUSD','lastVolume','lastTicket']);
+       'autoPaused','accountEnabled','manualExposure','uncertain','exposure','automationState','canBuy','canSell','requestedLot','stopDistanceUSD','lastVolume','lastTicket','positions','exitMode']);
       if(c.ready!==undefined&&typeof c.ready!=='boolean')throw Error('INVALID_REQUEST');
       c.ready=c.ready===true;
-      if(!/^[a-f0-9]{64}$/.test(r.identityKey||'')||![1,2].includes(c.version)||typeof c.holdBreakEven!=='boolean'||!Number.isSafeInteger(c.preferenceRevision)||c.preferenceRevision<0
+      if(!/^[a-f0-9]{64}$/.test(r.identityKey||'')||![1,2,3].includes(c.version)||typeof c.holdBreakEven!=='boolean'||!Number.isSafeInteger(c.preferenceRevision)||c.preferenceRevision<0
         ||typeof c.lastRequest!=='string'||(c.lastRequest!==''&&!uuid.test(c.lastRequest))||!closeResults.has(c.lastResult))throw Error('INVALID_REQUEST');
       if(c.position!==null){
         const p=select(c.position||{},['ticket','positionId','kind','net','inProfit','side','volume']);
         if(!/^[1-9][0-9]{0,19}$/.test(p.ticket||'')||!/^[1-9][0-9]{0,19}$/.test(p.positionId||'')||!['traditional','news','manual'].includes(p.kind)
           ||typeof p.inProfit!=='boolean'||(p.net!==null&&(!Number.isFinite(p.net)||Math.abs(p.net)>1e12))||(p.inProfit&&!(p.net>0)))throw Error('INVALID_REQUEST');
         c.position=p;
-        if(c.version===2&&(!['BUY','SELL'].includes(p.side)||!Number.isFinite(p.volume)||p.volume<=0||p.volume>1000000))throw Error('INVALID_REQUEST');
+        if(c.version>=2&&(!['BUY','SELL'].includes(p.side)||!Number.isFinite(p.volume)||p.volume<=0||p.volume>1000000))throw Error('INVALID_REQUEST');
       }
-      if(c.version===2){
+      if(c.version>=2){
        for(const key of ['autoPaused','accountEnabled','manualExposure','uncertain','exposure','canBuy','canSell'])if(typeof c[key]!=='boolean')throw Error('INVALID_REQUEST');
        for(const key of ['requestedLot','stopDistanceUSD','lastVolume'])if(!Number.isFinite(c[key])||c[key]<0||c[key]>1000000)throw Error('INVALID_REQUEST');
        if(!['AUTO','PAUSED','MANUAL','ACCOUNT_PAUSED','NEWS','VERIFYING'].includes(c.automationState)||!/^\d{1,20}$/.test(c.lastTicket||''))throw Error('INVALID_REQUEST');
        if(c.lastResult==='OPENED'&&(!(c.lastVolume>0)||c.lastTicket==='0'))throw Error('INVALID_REQUEST');
+      }
+      if(c.version===3){
+       if(!Array.isArray(c.positions)||c.positions.length>16||!['fixed','legacy'].includes(c.exitMode)||typeof r.server!=='string'||!/^[A-Za-z][A-Za-z0-9 ._-]{2,79}$/.test(r.server)||typeof r.symbol!=='string'||!/^(XAUUSD|GOLD)[A-Za-z0-9._-]{0,12}$/i.test(r.symbol))throw Error('INVALID_REQUEST');
+       c.positions=c.positions.map(p=>{
+        if(!p||!/^[1-9][0-9]{0,19}$/.test(p.ticket||'')||!/^[1-9][0-9]{0,19}$/.test(p.positionId||'')||!['BUY','SELL'].includes(p.side)||typeof p.breakEvenArmed!=='boolean'||!['volume','entry','sl','tp'].every(k=>typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]>=0&&p[k]<=1e12)||p.volume<=0||p.entry<=0||(p.net!==null&&(typeof p.net!=='number'||!Number.isFinite(p.net)||Math.abs(p.net)>1e12)))throw Error('INVALID_REQUEST');
+        return select(p,['ticket','positionId','side','volume','entry','sl','tp','net','breakEvenArmed']);
+       });
       }
       r.tradeControl=c;
     }
@@ -117,13 +125,15 @@ export function createMacroHandler({ authenticate, userRpc, adminRpc, workerToke
         const channel=body.action==='trade-sync'?await adminRpc('touch_galaxy_trade_control_worker',{}):null;
         return json({...ingested,controls,...(channel||{})});
       }
-      if (!['status','trade-status','trade-batch-status','trade-preference','trade-close','trade-entry','trade-automation'].includes(body?.action)) return json({error:'INVALID_REQUEST'},400);
+      if (!['status','trade-status','trade-batch','trade-batch-result','trade-batch-status','trade-preference','trade-close','trade-entry','trade-automation'].includes(body?.action)) return json({error:'INVALID_REQUEST'},400);
       const authorization=request.headers.get('authorization') || '';
       let profile; try { profile = await authenticate(authorization); } catch { return json({error:'AUTH_REQUIRED'},401); }
       if (!profile || profile.status !== 'ACTIVE' || profile.isGuest || profile.is_guest) return json({error:'ACCESS_DENIED'},403);
       if(body.action.startsWith('trade-')){
-        if(body.action==='trade-batch-status'){
-          if(!Array.isArray(body.scopes)||body.scopes.length<1||body.scopes.length>9||new Set(body.scopes).size!==body.scopes.length
+        if(body.action==='trade-batch')return json(await userRpc(authorization,'request_galaxy_trade_batch',fleetInput(body)),202);
+      if(body.action==='trade-batch-result')return json(await userRpc(authorization,'get_galaxy_trade_batch',{p_id:fleetResultId(body)}));
+      if(body.action==='trade-batch-status'){
+          if(!Array.isArray(body.scopes)||body.scopes.length<1||body.scopes.length>14||new Set(body.scopes).size!==body.scopes.length
             ||body.scopes.some(scope=>typeof scope!=='string'||(!['owner-demo','owner-real'].includes(scope)&&!uuid.test(scope))))throw Error('INVALID_REQUEST');
           return json(await userRpc(authorization,'get_galaxy_trade_controls',{p_scopes:body.scopes}));
         }
@@ -146,7 +156,7 @@ export function createMacroHandler({ authenticate, userRpc, adminRpc, workerToke
       }
       return json(await userRpc(authorization,'get_macro_news',{}));
     } catch (error) {
-      const known=['GLOBAL_PAUSED','INVALID_REQUEST','ACCESS_DENIED','CONNECTION_NOT_FOUND','WORKER_OFFLINE','POSITION_CHANGED','NOT_IN_PROFIT','CLOSE_PENDING','ACCOUNT_EXPIRED','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED'];
+      const known=['UNSUPPORTED','INVALID_LOT_SIZE','GLOBAL_PAUSED','INVALID_REQUEST','ACCESS_DENIED','CONNECTION_NOT_FOUND','WORKER_OFFLINE','POSITION_CHANGED','NOT_IN_PROFIT','CLOSE_PENDING','ACCOUNT_EXPIRED','TRADING_UNAVAILABLE','EXPOSURE_EXISTS','RISK_REJECTED'];
       const code=known.includes(error.message)?error.message:'SERVICE_UNAVAILABLE';
       return json({error:code},code==='INVALID_REQUEST'?400:code==='ACCESS_DENIED'?403:code==='CONNECTION_NOT_FOUND'?404:['SERVICE_UNAVAILABLE','WORKER_OFFLINE'].includes(code)?503:409);
     }

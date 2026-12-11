@@ -15,7 +15,8 @@ export function prepareLabsStrategy(source) {
   const finalGuard = /if\s*\(\s*lot\s*<=\s*0\.0\s*\)/g;
   if ([...tail.matchAll(finalGuard)].length !== 1) throw new Error('Unsupported private final entry guard');
   const adapted = tail.replace(/\bLoteDeseado\b/g, 'LabsRequestedLot').replace(riskCall, 'LabsAcceptLot(tipo,lot,precio,sl)')
-    .replace(finalGuard, 'if(lot<=0.0 || !LabsFinalEntryCheck(tipo,lot,precio,sl))');
+    .replace(finalGuard, 'if(lot<=0.0 || !LabsFinalEntryCheck(tipo,lot,precio,sl))')
+    .replace(/StringFind\(s,"XAUUSD"\)<0/g,'!GalaxyTradingSymbolAllowed()');
   return source.slice(0, end) + '\ndouble LabsRequestedLot=0.0;' + adapted;
 }
 
@@ -49,7 +50,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await writeFile(resolve(output, 'GalaxyLabs.mq5'), await readFile(new URL('./GalaxyLabs.mq5', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskPolicy.mqh'), await readFile(new URL('./RealRiskPolicy.mqh', import.meta.url)));
   await writeFile(resolve(output, 'RealRiskBroker.mqh'), await readFile(new URL('./RealRiskBroker.mqh', import.meta.url)));
-  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh','StrategyExitPolicy.mqh','AccountAnalytics.mqh'])
+  for(const file of ['TradeControl.mqh','TradeStopPolicy.mqh','ManualTrade.mqh','ManualIntent.mqh','StrategyExitPolicy.mqh','AccountAnalytics.mqh','FleetPolicy.mqh','FleetTrade.mqh'])
     await writeFile(resolve(output,file),await readFile(new URL('./'+file,import.meta.url)));
   for (const file of ['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'])
     await writeFile(resolve(output, file), await readFile(new URL(`../macro-news/${file}`, import.meta.url)));

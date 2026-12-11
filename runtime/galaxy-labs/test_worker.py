@@ -34,6 +34,13 @@ class WorkerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_multibroker_presets_bind_server_symbol_and_native_mode(self):
+        for broker,server,symbol in [('ftmo','FTMO-Server3','XAUUSD'),('eightcap','Eightcap-Demo','XAUUSD.r'),('fundingpips','FundingPips-Demo','GOLD'),('vantage','VantageInternational-Demo','GOLD.pro'),('other','OtherBroker-Live','XAUUSDm')]:
+            current=dict(self.job,broker=broker,server=server,symbol=symbol)
+            worker.validate_job(current)
+        for changes in ({'server':'FTMO-Server3\nPassword=x'},{'symbol':'EURUSD'},{'server':'https://broker.example'},{'broker':'unknown'}):
+            with self.assertRaises(worker.Rejected):worker.validate_job({**self.job,'broker':'ftmo','server':'FTMO-Server3',**changes})
+
     def beat(self, **updates):
         file = self.root/'slots/slot-1/terminal/MQL5/Files/galaxy-labs-heartbeat.json'
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -42,7 +49,7 @@ class WorkerTests(unittest.TestCase):
         os.utime(file, (1000,1000))
 
     def test_rejects_wrong_slots_account_pairings_and_injected_logins(self):
-        for changes in (dict(slot=8),dict(slot=0),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
+        for changes in (dict(slot=13),dict(slot=0),dict(slot=True),dict(slot='../demo'),dict(login='700001'),
                         dict(login='700002'),dict(login='1\nPassword=x'),dict(server='DerivSVG-Server'),
                         dict(accountType='real'),dict(accountType='unknown'),dict(server=None),
                         dict(accountType='real',server='DerivSVG-Server',login='700001'),

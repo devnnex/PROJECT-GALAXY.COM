@@ -20,6 +20,7 @@ async function request(action,scope,payload={}){
  return normalize(data,scope);
 }
 export const tradeManagement={
+ breakeven:async(scope,payload)=>{const {tradeFleet}=await import('./trade-fleet');await tradeFleet.submit('BE_ONE',[{connectionId:scope,identityKey:payload.identityKey}],{});return request('trade-status',scope);},
  status:scope=>request('trade-status',scope),preference:(scope,payload)=>request('trade-preference',scope,payload),close:(scope,payload)=>request('trade-close',scope,payload),
  automation:(scope,payload)=>request('trade-automation',scope,payload),entry:(scope,payload)=>request('trade-entry',scope,{...payload,requestId:crypto.randomUUID()}),
 };

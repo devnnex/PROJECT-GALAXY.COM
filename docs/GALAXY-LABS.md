@@ -151,3 +151,5 @@ Una única transacción guarda la decisión, actualiza las preferencias de todas
 Reanudar libera el bloqueo conjunto y las pausas individuales de las cuentas vigentes. No reactiva cuentas vencidas o en desconexión, ni evita permisos, autenticación, pausas de noticias, exposición manual o filtros de la estrategia. Los valores de lotaje y protección de beneficios se conservan. Un identificador de revisión evita que reintentos o pestañas antiguas inviertan una decisión nueva; los reintentos idénticos son idempotentes. Si el canal pierde conexión, las autorizaciones existentes caducan con sus protecciones previas.
 
 La migración `20261210020000_galaxy_labs_global_pause.sql` mantiene su tabla con RLS y sin acceso directo de miembros. Las pruebas verifican identidad, control de versiones, alcance demo/real, incorporación durante la pausa, bloqueo de reanudación individual, vencimientos y confirmación nativa. No se necesita cambiar ni recompilar el EA para usar el control.
+
+Las conexiones múltiples y la mesa de operaciones se describen en [Galaxy Labs Fleet](GALAXY-LABS-FLEET.md).

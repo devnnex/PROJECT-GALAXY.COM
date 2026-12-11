@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 const adapter=(await readFile(new URL('../runtime/galaxy-labs/prepare-build.mjs',import.meta.url))).toString('base64');
 const exitPolicy=(await readFile(new URL('../runtime/galaxy-labs/StrategyExitPolicy.mqh',import.meta.url))).toString('base64');
+const fleetHeaders=Object.fromEntries(await Promise.all(['FleetPolicy.mqh','FleetTrade.mqh','ManualIntent.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/galaxy-labs/'+name,import.meta.url))).toString('base64')])));
 const accountAnalytics=(await readFile(new URL('../runtime/galaxy-labs/AccountAnalytics.mqh',import.meta.url))).toString('base64');
 const newsHeaders=Object.fromEntries(await Promise.all(['NewsEngine.mqh','NewsPolicy.mqh','NewsStraddle.mqh'].map(async name=>[name,(await readFile(new URL('../runtime/macro-news/'+name,import.meta.url))).toString('base64')])));
 const program=`import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -14,6 +15,7 @@ await writeFile('/var/lib/galaxy-macro-build/labs/AccountAnalytics.mqh',Buffer.f
 for(const output of ['/var/lib/galaxy-macro-build','/var/lib/galaxy-macro-build/labs'])
 {
  await writeFile(output+'/StrategyExitPolicy.mqh',Buffer.from('${exitPolicy}','base64'));
+ for(const [name,data] of Object.entries(${JSON.stringify(fleetHeaders)}))await writeFile(output+'/'+name,Buffer.from(data,'base64'));
  for(const [name,data] of Object.entries(${JSON.stringify(newsHeaders)}))await writeFile(output+'/'+name,Buffer.from(data,'base64'));
 }
 await writeFile('/var/lib/galaxy-macro-build/original-source.sha256',createHash('sha256').update(source).digest('hex'));

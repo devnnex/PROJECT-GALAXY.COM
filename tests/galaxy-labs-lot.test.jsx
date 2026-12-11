@@ -2,6 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LabsLotSize, { parseLabsLotSize } from '../src/components/LabsLotSize';
 import { prepareLabsStrategy, prepareOwnerStrategy } from '../runtime/galaxy-labs/prepare-build.mjs';
+
+it('routes the private instrument guard through the exact configured gold symbol policy',()=>{
+ const source='input double LoteDeseado=0.01;\nvoid Example(){double lot=LoteDeseado;double other=LoteDeseado;bool valid=LoteAceptable(tipo,lot,precio,sl);if(lot<=0.0)return;if(StringFind(s,"XAUUSD")<0)return;}';
+ expect(prepareLabsStrategy(source)).toContain('if(!GalaxyTradingSymbolAllowed())return;');
+});
 import { createLabsHandler } from '../supabase/functions/galaxy-labs/handler';
 import { validateMemberInput, validateWorkerInput } from '../supabase/functions/galaxy-labs/protocol';
 

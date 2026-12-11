@@ -23,7 +23,7 @@ it('explains a broker credential rejection to the member without mislabeling oth
   const connection = { status: 'error', desiredState: 'active', messageCode: 'AUTH_FAILED' };
   const result = labsConnectionState({ ...ready(), connection });
   expect(result.label).toBe('Credenciales de MT5 incorrectas');
-  expect(result.detail).toContain('Deriv rechazó');
+  expect(result.detail).toContain('bróker rechazó');
   expect(result.detail).toContain('contraseña de trading');
   for (const messageCode of ['INITIALIZATION_FAILED', 'CONNECTION_LOST', 'WORKER_ERROR']) {
     expect(labsConnectionState({ ...ready(), connection: { ...connection, messageCode } }).label).not.toBe(result.label);
@@ -63,7 +63,7 @@ it('accepts server capacity up to seven while preserving two-slot responses duri
 
 it('fails closed on invalid capacity, inconsistent counts, and incomplete administrator lists', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'member-session' } } });
-  for (const changes of [{ capacity: 0 }, { capacity: 8, available: 8 }, { capacity: '7', available: 7 }, { capacity: 7, occupied: 2, available: 4 }, { occupied: -1, available: 3 }, { available: 1.5, occupied: .5 }]) {
+  for (const changes of [{ capacity: 0 }, { capacity: 13, available: 13 }, { capacity: '7', available: 7 }, { capacity: 7, occupied: 2, available: 4 }, { occupied: -1, available: 3 }, { available: 1.5, occupied: .5 }]) {
     backend.invoke.mockResolvedValue({ data: { ...ready(), ...changes } });
     await expect(galaxyLabs.status()).rejects.toThrow('No pudimos');
   }
@@ -125,10 +125,10 @@ it('requires an authenticated session before sending credentials', async () => {
 it('sends only explicit account enrollment fields and does not return submitted credentials', async () => {
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'session-fixture' } } });
   backend.invoke.mockResolvedValue({ data: ready() });
-  expect(await galaxyLabs.connect({ login: ' 12345 ', password: 'private-fixture', consent: true, server: 'live', extra: 'ignored' })).toMatchObject({ capacity: 2, occupied: 0, available: 2, canAdmin: false });
+  expect(await galaxyLabs.connect({ login: ' 12345 ', password: 'private-fixture', consent: true, server: 'Deriv-Demo', extra: 'ignored' })).toMatchObject({ capacity: 2, occupied: 0, available: 2, canAdmin: false });
   const [name, options] = backend.invoke.mock.calls[0];
   expect(name).toBe('galaxy-labs');
-  expect(options.body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'demo', realConsent: false });
+  expect(options.body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'demo', realConsent: false,broker:'deriv',server:'Deriv-Demo',symbol:'XAUUSD',accountPurpose:'demo' });
   expect(options.headers.Authorization).toBe('Bearer session-fixture');
 });
 
@@ -192,8 +192,8 @@ it('requires a separate explicit real consent before transmitting live credentia
   expect(backend.invoke).not.toHaveBeenCalled();
   backend.getSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } } });
   backend.invoke.mockResolvedValue({ data: ready() });
-  await galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true, server: 'untrusted', symbol: 'EURUSD' });
-  expect(backend.invoke.mock.calls[0][1].body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true });
+  await galaxyLabs.connect({ login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true, server: 'DerivSVG-Server', symbol: 'XAUUSD' });
+  expect(backend.invoke.mock.calls[0][1].body).toEqual({ action: 'connect', login: '12345', password: 'private-fixture', consent: true, accountType: 'real', realConsent: true,broker:'deriv',server:'DerivSVG-Server',symbol:'XAUUSD',accountPurpose:'live' });
 });
 
 it('fails closed on denied or malformed administrator responses and strips secrets', async () => {
