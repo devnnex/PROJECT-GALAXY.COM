@@ -33,7 +33,7 @@ export function macroQuote(report,now) {
   return freshMacroReport(report,now) && report.ask>0 && Number.isFinite(report.quoteTime) && Math.abs(now/1000-report.quoteTime)<=3 ? report.ask : null;
 }
 export async function loadMacroNews() {
-  const {data,error}=await supabase.functions.invoke('macro-news',{body:{action:'status'}});
+  const {data,error}=await supabase.rpc('get_macro_news',{}).abortSignal(AbortSignal.timeout(20_000));
   if(error||!data||!Array.isArray(data.events)||!Array.isArray(data.reports)||!Number.isFinite(Date.parse(data.serverNow)))throw Error('No pudimos verificar el calendario macroeconómico.');
   return {...data,receivedAt:Date.now(),events:data.events.filter(e=>e&&Object.hasOwn(MACRO_LABELS,e.event_type)&&Number.isFinite(Date.parse(e.scheduled_at_utc)))};
 }

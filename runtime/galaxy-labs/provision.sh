@@ -41,6 +41,7 @@ install -m 600 /srv/apps/mt5/demo/terminal/config/servers.dat /srv/apps/galaxy-l
 install -m 600 "$stage/GalaxyLabs.ex5" /srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5
 install -m 755 "$stage/worker.py" /usr/local/libexec/galaxy-labs-worker
 install -m 644 "$stage/strategy_transport.py" /usr/local/libexec/strategy_transport.py
+install -m 644 "$stage/worker_batch.py" /usr/local/libexec/worker_batch.py
 install -m 755 "$stage/strategy_learning.py" /usr/local/libexec/galaxy-strategy-learning.py
 install -m 644 "$stage/strategy-learning.service" /etc/systemd/system/galaxy-strategy-learning.service
 install -m 644 "$stage/strategy-learning.timer" /etc/systemd/system/galaxy-strategy-learning.timer

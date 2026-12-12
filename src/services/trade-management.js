@@ -10,9 +10,16 @@ async function request(action,scope,payload={}){
  if(!['trade-status','trade-batch-status'].includes(action))epochs.set(scope,(epochs.get(scope)||0)+1);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  let data,error;
- try{({data,error}=await supabase.functions.invoke('macro-news',{body:{action,scope,...payload},signal:controller.signal}));}
+ try{
+  // These existing RPCs enforce membership and per-account access in PostgreSQL.
+  // Polling their result directly avoids an Edge invocation and duplicate auth
+  // lookups, with the same freshness, cancellation and response validation.
+  if(action==='trade-status')({data,error}=await supabase.rpc('get_galaxy_trade_control',{p_scope:scope}).abortSignal(controller.signal));
+  else if(action==='trade-batch-status')({data,error}=await supabase.rpc('get_galaxy_trade_controls',{p_scopes:payload.scopes}).abortSignal(controller.signal));
+  else ({data,error}=await supabase.functions.invoke('macro-news',{body:{action,scope,...payload},signal:controller.signal}));
+ }
  finally{clearTimeout(timer);}
- if(error){const detail=await error.context?.json?.().catch(()=>null);throw Error(messages[detail?.error]||'No se pudo verificar la gestión de la operación.');}
+ if(error){const detail=await error.context?.json?.().catch(()=>null);throw Error(messages[detail?.error||error.message]||'No se pudo verificar la gestión de la operación.');}
  if(action==='trade-batch-status'){
   if(!Array.isArray(data?.snapshots)||data.snapshots.length!==payload.scopes.length||new Set(data.snapshots.map(row=>row.scope)).size!==data.snapshots.length)throw Error('El control en vivo necesita verificación.');
   return data.snapshots.map(row=>{if(!payload.scopes.includes(row.scope))throw Error('Respuesta fuera de la cuenta.');return normalize(row,row.scope);});

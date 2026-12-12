@@ -19,6 +19,7 @@ import time
 import urllib.request
 import uuid
 from strategy_transport import strategy_settings,build_control,model_wire,sanitize_events
+from worker_batch import BatchingAPI
 
 ACCOUNT_TYPES = {'demo':('Deriv-Demo',0),'real':('DerivSVG-Server',2)}
 MAX_SLOTS = 12
@@ -766,8 +767,8 @@ def main():
         raise Rejected('WORKER_ERROR')
     lock=open('/run/lock/galaxy-labs-worker.lock','a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    api=API(os.environ['GALAXY_LABS_ENDPOINT'],os.environ['GALAXY_LABS_WORKER_TOKEN'],
-            os.environ.get('SUPABASE_ANON_KEY',''))
+    api=BatchingAPI(API(os.environ['GALAXY_LABS_ENDPOINT'],os.environ['GALAXY_LABS_WORKER_TOKEN'],
+                       os.environ.get('SUPABASE_ANON_KEY','')))
     runtime=Runtime(decrypt=private_decrypt(os.environ.get('GALAXY_LABS_PRIVATE_KEY','/etc/galaxy-labs/private.pem')),
                     analytics_sender=api.call,startup_admission=resource_admission,active_probe=terminal_active,
                     binary_template='/srv/apps/galaxy-labs/template/MQL5/Experts/Devnex/GalaxyLabs.ex5',

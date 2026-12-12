@@ -18,7 +18,16 @@ Deno.serve(async (request) => {
     const token = Deno.env.get('TELEGRAM_BOT_TOKEN'), chatId = Deno.env.get('TELEGRAM_CHAT_ID');
     if (!token || !chatId) return json({ error: 'Telegram is not configured' }, 503);
     const client = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-    return json(await drainTelegram({ client, token, chatId, renderReport: renderReportImage }));
+    try {
+      return json(await drainTelegram({ client, token, chatId, renderReport: renderReportImage }));
+    } finally {
+      if (typeof input.dispatchId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.dispatchId)) {
+        // A late completion cannot release a newer dispatcher. If unavailable,
+        // the database lease expires and the unchanged retry cron recovers.
+        await client.rpc('release_scanner_telegram_dispatch', { p_dispatch_id: input.dispatchId })
+          .abortSignal(AbortSignal.timeout(3000));
+      }
+    }
   } catch {
     console.error('Telegram delivery unavailable; the private queue retains pending jobs.');
     return json({ error: 'Delivery temporarily unavailable' }, 503);
