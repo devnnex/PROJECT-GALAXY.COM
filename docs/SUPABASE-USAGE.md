@@ -65,3 +65,29 @@ Los workers de trading mantienen su actividad necesaria incluso sin visitas.
 Referencias: [cron y registros](https://supabase.com/docs/guides/database/postgres/postgres-log-config),
 [ingestión](https://supabase.com/docs/guides/platform/manage-your-usage/logs-ingest),
 [invocaciones Edge](https://supabase.com/docs/guides/platform/manage-your-usage/edge-function-invocations).
+
+## Resultado verificado en producción
+
+- Más de 2,36 millones de ejecuciones técnicas vencidas eliminadas; quedaron
+  aproximadamente 108.000 registros recientes. No hubo errores cron en la
+  ventana de comprobación de treinta minutos.
+- Con cero trabajos Telegram pendientes, su cron figura `active=false` y
+  conserva `schedule='1 second'`. Esto evita hasta 86.400 ejecuciones SQL
+  vacías por día. Las pruebas verifican despertar por inserción, reactivación
+  después de habilitar Telegram y conservación de reintentos futuros/arrendados.
+- Ambas Edge Functions y el controlador Python están actualizados. Los cuatro
+  terminales observados mantuvieron su hora de arranque anterior al despliegue;
+  sus heartbeats continuaron llegando. No se actualizaron binarios MT5.
+- El frontend publicado contiene las lecturas RPC directas. Las tres RPC
+  rechazaron peticiones anónimas reales con HTTP 401.
+- 743 pruebas JavaScript, 120 Python y 349 comprobaciones nativas de políticas
+  verificadas; build, auditoría del artefacto público y pipeline de publicación
+  completados correctamente.
+
+El VACUUM ordinario terminó. La asignación física continúa cerca de 453 MiB
+(la tabla cron conserva aproximadamente 431 MiB); el espacio interior liberado
+puede reutilizarlo esa tabla. **La limpieza no equivale a devolver esa asignación
+al resto de la base ni a reducir inmediatamente el indicador del dashboard.**
+No se ejecutó VACUUM FULL ni se reinició PostgreSQL. La compactación física y
+la activación de `cron.log_statement=false` quedan para mantenimiento, ya que
+requieren respectivamente un bloqueo exclusivo de la bitácora y un reinicio.

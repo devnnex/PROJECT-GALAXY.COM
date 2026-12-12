@@ -47,7 +47,7 @@ try{
   await sql('vacuum (analyze,truncate false) cron.job_run_details;');
   phase='cron statement log configuration';
   // This parameter requires restart. Persist it without restarting production.
-  await run(['postgres-config','update',`--remote=${project}`,'--config','cron.log_statement=false','--no-restart']);
+  await run(['--experimental','postgres-config','update',`--remote=${project}`,'--config','cron.log_statement=false','--no-restart']);
   console.log('Cron statement logging configured without a database restart. Verify pending_restart before claiming it is active.');
  }
  console.log(JSON.stringify({after:(await sql(diagnostics,{readOnly:true})).rows}));
