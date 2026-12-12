@@ -84,10 +84,71 @@ Referencias: [cron y registros](https://supabase.com/docs/guides/database/postgr
   verificadas; build, auditoría del artefacto público y pipeline de publicación
   completados correctamente.
 
-El VACUUM ordinario terminó. La asignación física continúa cerca de 453 MiB
-(la tabla cron conserva aproximadamente 431 MiB); el espacio interior liberado
-puede reutilizarlo esa tabla. **La limpieza no equivale a devolver esa asignación
-al resto de la base ni a reducir inmediatamente el indicador del dashboard.**
-No se ejecutó VACUUM FULL ni se reinició PostgreSQL. La compactación física y
-la activación de `cron.log_statement=false` quedan para mantenimiento, ya que
-requieren respectivamente un bloqueo exclusivo de la bitácora y un reinicio.
+Al terminar la primera optimización, VACUUM ordinario había finalizado, pero
+la asignación física seguía cerca de 453 MiB y la bitácora conservaba 431 MiB.
+La compactación y el reinicio se dejaron pendientes de una intervención
+independiente. Esa intervención ya se completó; el resultado actual figura
+en la siguiente sección.
+
+## Mantenimiento completado: 12 de diciembre de 2026
+
+| Métrica | Antes | Después verificado |
+| --- | ---: | ---: |
+| Base de datos | 453,70 MiB | 40,42 MiB |
+| Bitácora de cron | 431,13 MiB | 17,84 MiB |
+| Espacio físico recuperado | — | 413,27 MiB |
+| `cron.log_statement` | `on`, reinicio pendiente | `off`, sin reinicio pendiente |
+| `cron.log_run` | `on` | `on` |
+
+La reducción de la asignación física fue del 91,09 %. Se ejecutó
+`VACUUM (FULL, ANALYZE, SKIP_LOCKED)` exclusivamente sobre
+`cron.job_run_details`. `SKIP_LOCKED` evita esperar un bloqueo ocupado; un
+supervisor independiente identifica la consulta mediante un marcador único e
+intenta cancelarla si observa más de ocho segundos de ejecución. Este control
+depende de la latencia de la API de administración, no es un timeout SQL exacto.
+La duración registrada de la operación completa incluye peticiones y supervisión.
+
+Antes de actuar se comprobaron cero sesiones recientes de usuarios, cero
+órdenes pendientes, cero noticias en la ventana de treinta minutos y cero
+transacciones largas. Las tres posiciones abiertas del laboratorio se
+mantuvieron; no se modificaron órdenes, lotajes, estrategias ni binarios MT5.
+
+El reinicio se solicitó una sola vez por la API oficial de administración.
+PostgreSQL confirmó un nuevo arranque a las **07:22:17, hora de Colombia**,
+con `cron.log_statement=off` y `pending_restart=false`. La CLI 3.0.0 no solicitó
+el reinicio al volver a enviar el override que ya estaba guardado; por eso el
+procedimiento utiliza ahora el endpoint explícito y verifica el arranque real.
+No se rotaron credenciales ni se pausó el proyecto.
+
+Verificaciones posteriores:
+
+- Coinciden los conteos y las huellas de perfiles, billeteras, reuniones y
+  calendario; los ocho trabajos cron mantienen configuración y disponibilidad.
+- Las cuatro cuentas recuperaron heartbeats de menos de cinco segundos;
+  se mantuvieron el conteo de tres posiciones y los estados previos.
+- Los cuatro terminales del laboratorio y el terminal demo conservan su hora
+  de arranque. Los controladores también continuaron activos sin reiniciarse.
+  La unidad antigua `mt5-terminal@real.service` ya figuraba `failed` desde el
+  9 de diciembre y conservó su estado; no se intervino en ella.
+- Auth respondió HTTP 200; la RPC privada rechazó al cliente anónimo con 401;
+  una nueva conexión Realtime alcanzó `SUBSCRIBED`.
+- Cero fallos cron posteriores al reinicio, cero órdenes pendientes y cero
+  trabajos Telegram pendientes durante la comprobación final.
+
+### Procedimiento reproducible
+
+`node scripts/maintain-supabase.mjs` realiza diagnóstico sin cambios.
+`--apply --restart` autoriza la compactación de la bitácora y, si corresponde,
+el reinicio para aplicar el ajuste pendiente. `--apply --skip-compaction --restart`
+permite realizar únicamente el reinicio. `--verify` solo vuelve a comprobar
+la recuperación e integridad contra el recibo previo, sin repetir mantenimiento.
+El procedimiento se detiene ante actividad, telemetría desconocida o vieja,
+cambios en las huellas de negocio o alteraciones de los trabajos programados.
+No reenvía automáticamente una solicitud de reinicio si se pierde la respuesta.
+
+La API usa `SUPABASE_ACCESS_TOKEN` en memoria; en Windows puede utilizar la
+credencial de la CLI en el almacén del sistema mediante el helper local. No se
+imprimen ni guardan tokens. Los recibos de diagnóstico e integridad se guardan
+en `artifacts/`, fuera del repositorio. Ocho pruebas específicas verifican que
+los controles rechazan actividad y estados desconocidos, además de detectar
+cambios en datos, asignación de cuentas y configuración de cron.
